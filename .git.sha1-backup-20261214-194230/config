@@ -1,0 +1,11 @@
+[core]
+	repositoryformatversion = 0
+	filemode = true
+	bare = false
+	logallrefupdates = true
+[user]
+	name = yuvi46-official
+	email = yuvrajurang46@gmail.com
+[remote "origin"]
+	url = https://github.com/yuvi46-official/YUVI.git
+	fetch = +refs/heads/*:refs/remotes/origin/*
