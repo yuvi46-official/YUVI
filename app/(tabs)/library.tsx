@@ -12,9 +12,11 @@ import { useFocusEffect } from 'expo-router';
 import { useColorScheme } from '@/hooks/useColorScheme';
 import { useTranslation } from 'react-i18next';
 import { useRouter } from 'expo-router';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Image } from 'expo-image';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { importSpotifyPlaylist } from '@/lib/spotify-import';
+import { Track } from '@/types/music';
+import { User } from 'lucide-react-native';
 
 export default function LibraryScreen() {
   const { t } = useTranslation();
@@ -22,12 +24,12 @@ export default function LibraryScreen() {
   const colorScheme = useColorScheme();
   const isDark = colorScheme !== 'light';
   const theme = {
-    background: isDark ? '#050505' : '#f5efe6',
-    surface: isDark ? '#121212' : '#fffaf2',
-    surfaceAlt: isDark ? '#1b1b1b' : '#efe4d6',
+    background: isDark ? '#121212' : '#f5efe6',
+    surface: isDark ? '#181818' : '#fffaf2',
+    surfaceAlt: isDark ? '#242424' : '#efe4d6',
     textPrimary: isDark ? '#fff' : '#2d2219',
     textSecondary: isDark ? '#888' : '#7a6251',
-    border: isDark ? '#272727' : '#e4d5c5',
+    border: isDark ? '#282828' : '#e4d5c5',
     accent: isDark ? '#1DB954' : '#167c3a',
   };
   const { handleTrackSelect, currentTrack, isPlaying } = useContext(MusicPlayerContext);
@@ -40,34 +42,21 @@ export default function LibraryScreen() {
   const [selectedPlaylist, setSelectedPlaylist] = useState<Playlist | null>(null);
   const [playlistTracks, setPlaylistTracks] = useState<any[]>([]);
   const [showLikedSongs, setShowLikedSongs] = useState(false);
-  const [savedMedia, setSavedMedia] = useState<any[]>([]);
   const [showImportModal, setShowImportModal] = useState(false);
   const [importUrl, setImportUrl] = useState('');
   const [importName, setImportName] = useState('');
   const [importStatus, setImportStatus] = useState<'idle' | 'fetching' | 'resolving' | 'done' | 'error'>('idle');
   const [importProgress, setImportProgress] = useState({ current: 0, total: 0 });
   const [playlistCovers, setPlaylistCovers] = useState<Record<string, string>>({});
+  const [activeFilter, setActiveFilter] = useState<'all' | 'playlists' | 'downloaded' | 'recent'>('all');
+  const [downloadedTracks, setDownloadedTracks] = useState<Track[]>([]);
+  const [recentTracks, setRecentTracks] = useState<Track[]>([]);
 
-  const fetchSavedMedia = useCallback(async () => {
-    const allKeys = await AsyncStorage.getAllKeys();
-    const savedKeys = allKeys.filter(key => key.startsWith('saved_'));
-    const savedItems = await Promise.all(
-      savedKeys.map(async (key) => {
-        const data = await AsyncStorage.getItem(key);
-        return data ? JSON.parse(data) : null;
-      })
-    );
-    setSavedMedia(savedItems.filter(Boolean));
+  const clearLegacySavedMedia = useCallback(async () => {
+    const keys = await AsyncStorage.getAllKeys();
+    const savedKeys = keys.filter(key => /^saved_(album|artist|playlist)_/.test(key));
+    if (savedKeys.length) await AsyncStorage.multiRemove(savedKeys);
   }, []);
-
-  const handleRemoveSavedMedia = async (key: string) => {
-    await AsyncStorage.removeItem(key);
-    fetchSavedMedia();
-  };
-
-  const handleSavedMediaPress = (item: any) => {
-    router.push(`/media/${item.type}/${item.id}?title=${encodeURIComponent(item.title)}&image=${encodeURIComponent(item.image)}`);
-  };
 
   const refreshSelectedPlaylistTracks = async (playlistName: string) => {
     const updated = (await PlaylistStorage.getPlaylists()).find(pl => pl.name === playlistName);
@@ -99,11 +88,36 @@ export default function LibraryScreen() {
     setPlaylistCovers(covers);
   }, []);
 
+  const fetchLibraryCollections = useCallback(async () => {
+    try {
+      const recent = await MusicAPI.getRecentlyPlayed();
+      setRecentTracks(recent);
+      const allPlaylists = await PlaylistStorage.getPlaylists();
+      const offline = allPlaylists.find(pl => pl.name === 'offline');
+      if (!offline) { setDownloadedTracks([]); return; }
+      const ids = [...offline.trackIds].reverse();
+      const entries = await Promise.all(ids.map(async id => {
+        try {
+          const raw = await AsyncStorage.getItem(`offline_${id}`);
+          if (raw) {
+            const meta = JSON.parse(raw);
+            if (meta?.trackData) return meta.trackData as Track;
+          }
+        } catch { /* Ignore an invalid offline metadata entry. */ }
+        return null;
+      }));
+      setDownloadedTracks(entries.filter((track): track is Track => !!track));
+    } catch (error) {
+      console.error('Failed to load Library collections:', error);
+    }
+  }, []);
+
   useFocusEffect(
     React.useCallback(() => {
       fetchPlaylists();
-      fetchSavedMedia();
-    }, [fetchPlaylists, fetchSavedMedia])
+      void fetchLibraryCollections();
+      void clearLegacySavedMedia();
+    }, [fetchPlaylists, fetchLibraryCollections, clearLegacySavedMedia])
   );
 
   const handlePlaylistPress = async (playlist: Playlist) => {
@@ -289,7 +303,30 @@ export default function LibraryScreen() {
         </View>
       ) : !selectedPlaylist ? (
         <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-          <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>{t('components.your_library')}</Text>
+          <View style={styles.libraryHeaderRow}>
+            <View style={styles.libraryHeaderLeft}>
+              <View style={styles.libraryAvatar}>
+                <User size={18} color="#000000" />
+              </View>
+              <Text style={[styles.libraryHeaderTitle, { color: theme.textPrimary }]}>Your Library</Text>
+            </View>
+            <View style={styles.libraryHeaderActions}>
+              <TouchableOpacity accessibilityRole="button" accessibilityLabel="Create playlist" style={[styles.libraryHeaderActionButton, { backgroundColor: theme.surfaceAlt }]} onPress={handleCreatePlaylist}>
+                <Ionicons name="add" size={22} color={theme.textPrimary} />
+              </TouchableOpacity>
+              <TouchableOpacity accessibilityRole="button" accessibilityLabel="Import from Spotify" style={[styles.libraryHeaderActionButton, { backgroundColor: theme.surfaceAlt }]} onPress={() => setShowImportModal(true)}>
+                <Ionicons name="cloud-download-outline" size={20} color={theme.textPrimary} />
+              </TouchableOpacity>
+            </View>
+          </View>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.libraryFilters}>
+            {([{key:'all',label:'All'},{key:'playlists',label:'Playlists'},{key:'downloaded',label:'Downloaded'},{key:'recent',label:'Recent History'}] as const).map(filter => (
+              <TouchableOpacity key={filter.key} onPress={() => setActiveFilter(filter.key)} style={[styles.libraryFilterPill, { backgroundColor: activeFilter === filter.key ? theme.accent : theme.surfaceAlt, borderColor: activeFilter === filter.key ? theme.accent : theme.border }]}>
+                <Text style={{ color: activeFilter === filter.key ? '#000' : theme.textPrimary, fontSize: 13, fontWeight: '700' }}>{filter.label}</Text>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+          {(activeFilter === 'all' || activeFilter === 'playlists') && <>
           <PlaylistCard
             playlist={{
               name: t('library.liked_songs'),
@@ -301,31 +338,6 @@ export default function LibraryScreen() {
             onPlay={() => handleLikedSongsPlay(false)}
             theme={{ surface: theme.surface, border: theme.border, textPrimary: theme.textPrimary, textSecondary: theme.textSecondary, accent: theme.accent, icon: theme.textPrimary }}
           />
-          {savedMedia.length > 0 && (
-            <>
-              <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>{t('library.saved')}</Text>
-              <View style={styles.savedMediaGrid}>
-                {savedMedia.map((item) => (
-                  <TouchableOpacity
-                    key={`saved_${item.type}_${item.id}`}
-                    style={[styles.savedMediaItem, { backgroundColor: theme.surface, borderColor: theme.border }]}
-                    onPress={() => handleSavedMediaPress(item)}
-                    onLongPress={() => handleRemoveSavedMedia(`saved_${item.type}_${item.id}`)}
-                  >
-                    <Image source={{ uri: item.image }} style={styles.savedMediaImage} contentFit="cover" />
-                    <Text style={[styles.savedMediaTitle, { color: theme.textPrimary }]} numberOfLines={2}>{item.title}</Text>
-                    <Text style={[styles.savedMediaMeta, { color: theme.textSecondary }]}>{t(`media.${item.type}`)}</Text>
-                    <TouchableOpacity
-                      style={styles.savedMediaRemove}
-                      onPress={() => handleRemoveSavedMedia(`saved_${item.type}_${item.id}`)}
-                    >
-                      <Ionicons name="close-circle" size={20} color="#ff4444" />
-                    </TouchableOpacity>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            </>
-          )}
           <PlaylistList
             playlists={playlists.map(pl => ({
               ...pl,
@@ -339,14 +351,29 @@ export default function LibraryScreen() {
             onPlaylistDelete={handleDeletePlaylist}
             theme={{ surface: theme.surface, border: theme.border, textPrimary: theme.textPrimary, textSecondary: theme.textSecondary, accent: theme.accent, icon: theme.textPrimary }}
           />
-          <TouchableOpacity style={[styles.createButton, { backgroundColor: theme.surface, borderColor: theme.border }]} onPress={handleCreatePlaylist}>
-            <Ionicons name="add-circle" size={24} color={theme.accent} style={{ marginRight: 8 }} />
-            <Text style={[styles.createButtonText, { color: theme.accent }]}>{t('components.create_playlist')}</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={[styles.createButton, { backgroundColor: theme.surface, borderColor: theme.border }]} onPress={() => setShowImportModal(true)}>
-            <Ionicons name="cloud-download" size={24} color={theme.accent} style={{ marginRight: 8 }} />
-            <Text style={[styles.createButtonText, { color: theme.accent }]}>Import from Spotify</Text>
-          </TouchableOpacity>
+
+          </>}
+          {(activeFilter === 'all' || activeFilter === 'recent') && recentTracks.length > 0 && <View style={{ marginTop: 20 }}>
+            <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>Recently Played</Text>
+            {recentTracks.map((track, index) => (
+              <TouchableOpacity key={`recent-${track.id}`} style={[styles.libraryTrackRow, { backgroundColor: theme.surface, borderColor: theme.border }]} onPress={() => handleTrackSelect(track, recentTracks, index)}>
+                <Image source={{ uri: track.images?.large || track.albumCover }} style={styles.libraryTrackArt} contentFit="cover" />
+                <View style={{ flex: 1, marginLeft: 12 }}><Text numberOfLines={1} style={{ color: theme.textPrimary, fontWeight: '700' }}>{track.title}</Text><Text numberOfLines={1} style={{ color: theme.textSecondary, fontSize: 12, marginTop: 3 }}>{track.artist}</Text></View>
+              </TouchableOpacity>
+            ))}
+          </View>}
+          {activeFilter === 'downloaded' && <View style={{ marginTop: 12 }}>
+            <View style={styles.librarySectionHeader}><Text style={[styles.sectionTitle, { color: theme.textPrimary, marginBottom: 0 }]}>Downloaded Music</Text><TouchableOpacity onPress={() => router.push('/downloads' as any)}><Text style={{ color: theme.accent, fontWeight: '700' }}>Manage</Text></TouchableOpacity></View>
+            {downloadedTracks.map((track, index) => (
+              <TouchableOpacity key={`download-${track.id}`} style={[styles.libraryTrackRow, { backgroundColor: theme.surface, borderColor: theme.border }]} onPress={() => handleTrackSelect(track, downloadedTracks, index)}>
+                <Image source={{ uri: track.images?.large || track.albumCover }} style={styles.libraryTrackArt} contentFit="cover" />
+                <View style={{ flex: 1, marginLeft: 12 }}><Text numberOfLines={1} style={{ color: theme.textPrimary, fontWeight: '700' }}>{track.title}</Text><Text numberOfLines={1} style={{ color: theme.textSecondary, fontSize: 12, marginTop: 3 }}>{track.artist}</Text></View>
+                <Ionicons name="download" size={18} color={theme.accent} />
+              </TouchableOpacity>
+            ))}
+            {downloadedTracks.length === 0 && <Text style={{ color: theme.textSecondary, marginTop: 18 }}>No downloaded music yet.</Text>}
+          </View>}
+          {activeFilter === 'recent' && recentTracks.length === 0 && <Text style={{ color: theme.textSecondary, marginTop: 18 }}>No recent history yet.</Text>}
           <View style={{ height: 120 }} />
         </ScrollView>
       ) : (
@@ -538,6 +565,18 @@ export default function LibraryScreen() {
 }
 
 const styles = StyleSheet.create({
+  createButtonIconOnly: { width: 48, height: 48, borderRadius: 24, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  libraryHeaderRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14, paddingTop: 4 },
+  libraryHeaderLeft: { flexDirection: 'row', alignItems: 'center' },
+  libraryAvatar: { width: 34, height: 34, borderRadius: 17, backgroundColor: '#35C759', alignItems: 'center', justifyContent: 'center', marginRight: 12 },
+  libraryHeaderTitle: { fontSize: 24, fontWeight: '800' },
+  libraryHeaderActions: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  libraryHeaderActionButton: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+  libraryFilters: { flexDirection: 'row', alignItems: 'center', paddingBottom: 16, gap: 8 },
+  libraryFilterPill: { paddingVertical: 8, paddingHorizontal: 16, borderRadius: 22, borderWidth: 1 },
+  libraryTrackRow: { minHeight: 64, borderRadius: 10, borderWidth: 1, padding: 8, marginBottom: 7, flexDirection: 'row', alignItems: 'center' },
+  libraryTrackArt: { width: 48, height: 48, borderRadius: 6 },
+  librarySectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
   container: {
     flex: 1,
     backgroundColor: '#000',
@@ -552,40 +591,6 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
     marginBottom: 18,
     marginLeft: 2,
-  },
-  createButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#181818',
-    borderWidth: 1,
-    borderColor: '#242424',
-    borderRadius: 24,
-    paddingVertical: 14,
-    marginTop: 18,
-    marginBottom: 8,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.12,
-    shadowRadius: 4,
-    elevation: 2,
-  },
-  createButtonText: {
-    color: '#1DB954',
-    fontSize: 16,
-    fontWeight: 'bold',
-  },
-  createButtonIconOnly: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderRadius: 24,
-    padding: 12,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.12,
-    shadowRadius: 4,
-    elevation: 2,
   },
   modalOverlay: {
     flex: 1,
@@ -713,41 +718,6 @@ const styles = StyleSheet.create({
   playlistIconButton: {
     padding: 6,
     borderRadius: 16,
-  },
-  savedMediaGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 12,
-    marginBottom: 18,
-  },
-  savedMediaItem: {
-    width: '48%',
-    borderRadius: 12,
-    borderWidth: 1,
-    padding: 10,
-    position: 'relative',
-  },
-  savedMediaImage: {
-    width: '100%',
-    aspectRatio: 1,
-    borderRadius: 8,
-    marginBottom: 8,
-  },
-  savedMediaTitle: {
-    fontSize: 14,
-    fontWeight: '600',
-    marginBottom: 4,
-  },
-  savedMediaMeta: {
-    fontSize: 12,
-  },
-  savedMediaRemove: {
-    position: 'absolute',
-    top: 8,
-    right: 8,
-    backgroundColor: 'rgba(0,0,0,0.5)',
-    borderRadius: 12,
-    padding: 4,
   },
   importStatusText: {
     fontSize: 14,

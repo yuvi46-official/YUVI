@@ -4,20 +4,22 @@ import { Player } from '@/components/Player';
 import { QueueDisplay } from '@/components/QueueDisplay';
 import { useMusicQueue } from '@/hooks/useMusicQueue';
 import { HapticTab } from '@/components/HapticTab';
-import { IconSymbol } from '@/components/ui/IconSymbol';
 import TabBarBackground from '@/components/ui/TabBarBackground';
 import { useColorScheme } from '@/hooks/useColorScheme';
 import { Track } from '@/types/music';
 import { View, Modal, Text, TouchableOpacity, StyleSheet, Linking, ScrollView, Platform } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MusicAPI } from '@/lib/music-api';
-import { useTranslation } from 'react-i18next';
 import { useConnectivity } from '@/hooks/useConnectivity';
 import { OfflineBanner } from '@/components/OfflineBanner';
 import { Ionicons } from '@expo/vector-icons';
+import { Home, Search } from 'lucide-react-native';
 import Constants from 'expo-constants';
 import { useApiStatus } from '@/hooks/useApiStatus';
 import { useToast } from '@/hooks/useToast';
+import { YuviSmartRadio } from '@/lib/yuvi-smart-radio';
+import { DiscoveryRecommendations } from '@/lib/discovery-recommendations';
+import { useLikedSongs } from '@/hooks/useLikedSongs';
 
 interface PlatformUpdateConfig {
   latest_version: string;
@@ -60,26 +62,25 @@ export default function TabLayout() {
   const colorScheme = useColorScheme();
   const isDark = colorScheme !== 'light';
   const musicQueue = useMusicQueue();
+  const { getLikedSongsAsTrack } = useLikedSongs();
   const [isQueueOpen, setIsQueueOpen] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const pendingPlayTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const insets = useSafeAreaInsets();
-  const { t } = useTranslation();
   const { isOffline } = useConnectivity();
   const pathname = usePathname();
   const { isProviderDisabled } = useApiStatus();
   const { toastMessage, toastType, showToast } = useToast();
 
-  const isIOS = Platform.OS === 'ios';
   const tabTheme = useMemo(
     () => ({
-      background: isDark ? '#121212' : '#fffaf2',
-      border: isDark ? '#272727' : '#e4d5c5',
-      active: isDark ? (isIOS ? '#038434' : '#1DB954') : '#167c3a',
-      inactive: isDark ? (isIOS ? '#646464' : '#9a9a9a') : '#7a6251',
+      background: isDark ? 'rgba(18,18,18,0.97)' : '#fffaf2',
+      border: isDark ? '#282828' : '#e4d5c5',
+      active: isDark ? '#FFFFFF' : '#167c3a',
+      inactive: isDark ? '#B3B3B3' : '#7a6251',
       safeArea: isDark ? '#050505' : '#f5efe6',
     }),
-    [isDark, isIOS]
+    [isDark]
   );
 
   const [updateConfig, setUpdateConfig] = useState<UpdateConfig | null>(null);
@@ -171,7 +172,6 @@ export default function TabLayout() {
       musicQueue.setQueueTracks([track], 0);
     }
 
-    void MusicAPI.addToRecentlyPlayed(track);
     setIsPlaying(true);
   };
 
@@ -205,6 +205,25 @@ export default function TabLayout() {
     setIsQueueOpen(false);
   };
 
+  const handleSmartQueueEnded = async () => {
+    try {
+      const recent = await MusicAPI.getRecentlyPlayed();
+      const liked = getLikedSongsAsTrack();
+      const seedTracks = [...liked, ...recent];
+      const seeds = Array.from(new Set(seedTracks.map((t) => t.artist).filter((v) => Boolean(v && v.trim())))).slice(0, 4);
+      if (!seeds.length) { setIsPlaying(false); return; }
+      const candidates = await DiscoveryRecommendations.getCandidates(seeds);
+      const ranked = await YuviSmartRadio.rank(candidates, recent, liked, 25);
+      if (!ranked.length) { setIsPlaying(false); return; }
+      musicQueue.setQueueTracks(ranked, 0);
+      pendingAutoPlayRef.current = true;
+      setIsPlaying(true);
+    } catch (error) {
+      console.warn('[YUVI Radio] Auto-DJ could not build queue:', error);
+      setIsPlaying(false);
+    }
+  };
+
   return (
     <MusicPlayerContext.Provider
       value={{
@@ -230,49 +249,43 @@ export default function TabLayout() {
               tabBarBackground: TabBarBackground,
               tabBarStyle: {
                 backgroundColor: tabTheme.background,
-                borderTopWidth: 1,
-                borderTopColor: tabTheme.border,
-                // height: insets.bottom,
+                borderTopWidth: 0,
+                elevation: 0,
+                paddingTop: 6,
+                height: 54 + Math.max(insets.bottom, 8),
+                paddingBottom: Math.max(insets.bottom, 8),
               },
-              tabBarLabelStyle: {
-                paddingBottom: 0,
-              },
+              tabBarLabelStyle: { fontSize: 11, fontWeight: '600', paddingBottom: 0 },
             }}
           >
             <Tabs.Screen
               name="index"
               options={{
-                title: t('tabs.home'),
-                tabBarIcon: ({ color }) => <IconSymbol size={28} name="house.fill" color={color} />,
+                title: 'Home',
+                tabBarIcon: ({ color, focused }) => <Home size={24} color={color} fill={focused ? color : 'transparent'} />,
               }}
             />
             <Tabs.Screen
               name="search"
               options={{
-                title: t('tabs.search'),
-                tabBarIcon: ({ color }) => <IconSymbol size={28} name="magnifyingglass" color={color} />,
+                title: 'Search',
+                tabBarIcon: ({ color, focused }) => <Search size={24} color={color} strokeWidth={focused ? 2.8 : 2} />,
               }}
             />
             <Tabs.Screen
               name="library"
               options={{
-                title: t('tabs.library'),
-                tabBarIcon: ({ color }) => <IconSymbol size={28} name="books.vertical.fill" color={color} />,
+                title: 'Your Library',
+                tabBarIcon: ({ color, focused }) => <Ionicons name={focused ? "albums" : "albums-outline"} size={24} color={color} />,
               }}
             />
             <Tabs.Screen
               name="downloads"
-              options={{
-                title: t('tabs.downloads'),
-                tabBarIcon: ({ color }) => <IconSymbol size={28} name="arrow.down.circle.fill" color={color} />,
-              }}
+              options={{ href: null }}
             />
             <Tabs.Screen
               name="settings"
-              options={{
-                title: t('settings.settings'),
-                tabBarIcon: ({ color }) => <IconSymbol size={28} name="gearshape.fill" color={color} />,
-              }}
+              options={{ href: null }}
             />
             <Tabs.Screen
               name="media/[type]/[id]"
@@ -308,6 +321,7 @@ export default function TabLayout() {
                 onQueueToggle={toggleQueue}
                 pendingAutoPlayRef={pendingAutoPlayRef}
                 showToast={showToast}
+                onSmartQueueEnded={handleSmartQueueEnded}
               />
             </View>
           )}

@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, FlatList, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, Text, FlatList, TouchableOpacity, StyleSheet, Alert } from 'react-native';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { Track } from '@/types/music';
@@ -7,6 +7,7 @@ import { MusicAPI } from '@/lib/music-api';
 import { useColorScheme } from '@/hooks/useColorScheme';
 import { useTranslation } from 'react-i18next';
 import { typography } from '@/constants/typography';
+import { openRecommendationFeedback } from '@/components/RecommendationFeedback';
 
 
 interface HorizontalTrackListProps {
@@ -54,6 +55,13 @@ export function HorizontalTrackList({ title, tracks, onTrackSelect, onAddToQueue
               />
             </TouchableOpacity>
           </View>
+          <TouchableOpacity
+            style={[styles.feedbackButton, { backgroundColor: isDark ? '#303030' : '#eee4d8' }]}
+            accessibilityLabel={`Recommendation options for ${item.title}`}
+            onPress={() => openRecommendationFeedback(item)}
+          >
+            <Ionicons name="ellipsis-horizontal" size={18} color={isDark ? '#fff' : '#2d2219'} />
+          </TouchableOpacity>
           <View style={styles.cardTextContainer}>
             <Text
               style={[
@@ -92,7 +100,7 @@ export function HorizontalTrackList({ title, tracks, onTrackSelect, onAddToQueue
       <FlatList
         data={tracks}
         renderItem={renderTrackItem}
-        keyExtractor={(item) => item.id.toString()}
+        keyExtractor={(item, index) => `${item.id}-${index}`}
         horizontal
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.horizontalList}
@@ -154,6 +162,17 @@ const styles = StyleSheet.create({
     width: ALBUM_SIZE,
     height: ALBUM_SIZE,
     borderRadius: 16,
+  },
+  feedbackButton: {
+    position: 'absolute',
+    top: 10,
+    right: 10,
+    zIndex: 3,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   playButton: {
     position: 'absolute',

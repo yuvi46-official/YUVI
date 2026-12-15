@@ -14,7 +14,6 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { MusicAPI } from '@/lib/music-api';
 import { Track } from '@/types/music';
@@ -123,7 +122,6 @@ export default function MediaDetailsScreen() {
   const [artistPage, setArtistPage] = useState(0);
   const [hasMoreSongs, setHasMoreSongs] = useState(true);
   const [totalSongs, setTotalSongs] = useState(0);
-  const [isSaved, setIsSaved] = useState(false);
 
   const { handleTrackSelect, musicQueue, currentTrack, isPlaying } = useContext(MusicPlayerContext);
   const { isLiked, toggleLike } = useLikedSongs();
@@ -193,14 +191,7 @@ export default function MediaDetailsScreen() {
       }
     };
 
-    const checkIfSaved = async () => {
-      const savedKey = `saved_${mediaType}_${mediaId}`;
-      const saved = await AsyncStorage.getItem(savedKey);
-      setIsSaved(!!saved);
-    };
-
     fetchDetails();
-    checkIfSaved();
     return () => {
       isMounted = false;
     };
@@ -217,23 +208,6 @@ export default function MediaDetailsScreen() {
       const shuffled = [...tracks].sort(() => Math.random() - 0.5);
       const randomIndex = Math.floor(Math.random() * shuffled.length);
       handleTrackSelect(shuffled[randomIndex], shuffled, randomIndex);
-    }
-  };
-
-  const handleToggleSave = async () => {
-    const savedKey = `saved_${mediaType}_${mediaId}`;
-    if (isSaved) {
-      await AsyncStorage.removeItem(savedKey);
-      setIsSaved(false);
-    } else {
-      await AsyncStorage.setItem(savedKey, JSON.stringify({
-        type: mediaType,
-        id: mediaId,
-        title,
-        image: coverImage,
-        totalSongs,
-      }));
-      setIsSaved(true);
     }
   };
 
@@ -282,14 +256,8 @@ export default function MediaDetailsScreen() {
         handleBackPress();
         return true;
       });
-      const checkSavedStatus = async () => {
-        const savedKey = `saved_${mediaType}_${mediaId}`;
-        const saved = await AsyncStorage.getItem(savedKey);
-        setIsSaved(!!saved);
-      };
-      checkSavedStatus();
       return () => subscription.remove();
-    }, [handleBackPress, mediaType, mediaId])
+    }, [handleBackPress])
   );
 
   const renderTrackItem = useCallback(({ item, index }: { item: Track; index: number }) => {
@@ -321,9 +289,6 @@ export default function MediaDetailsScreen() {
         <Text style={[styles.headerTitle, { color: theme.textPrimary }]} numberOfLines={1}>
           {title}
         </Text>
-        <TouchableOpacity onPress={handleToggleSave} style={styles.backButton}>
-          <Ionicons name={isSaved ? 'heart' : 'heart-outline'} size={24} color={isSaved ? theme.accent : theme.icon} />
-        </TouchableOpacity>
       </View>
 
       <View style={[styles.heroCard, { backgroundColor: theme.glass, borderColor: theme.glassBorder }]}>

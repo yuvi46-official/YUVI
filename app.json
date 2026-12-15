@@ -25,7 +25,7 @@
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
-        "backgroundColor": "#1a0f14"
+        "backgroundColor": "#17130F"
       },
       "edgeToEdgeEnabled": true,
       "package": "com.yuvi46.yuvi",
@@ -59,7 +59,7 @@
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 200,
           "resizeMode": "contain",
-          "backgroundColor": "#1a0f14"
+          "backgroundColor": "#17130F"
         }
       ],
       [
@@ -83,7 +83,7 @@
     "extra": {
       "router": {},
       "eas": {
-        "projectId": "a02d5540-3a21-4b29-871c-3b9f4e5d3f58"
+        "projectId": "5729512d-ac1f-43c4-a9e9-cf5a666ec957"
       }
     },
     "owner": "yuvi46"

@@ -3,13 +3,14 @@ import { View, StyleSheet, StatusBar, Text, TouchableOpacity, ScrollView, Modal,
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useSearch } from '@/hooks/useSearch';
 import { TopBar } from '@/components/TopBar';
+import { RecommendationFeedbackHost } from '@/components/RecommendationFeedback';
 import { MusicPlayerContext } from './_layout';
 import { MusicAPI } from '@/lib/music-api';
 import { Track } from '@/types/music';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { useLikedSongs } from '@/hooks/useLikedSongs';
-import { HorizontalTrackList } from '@/components/HorizontalTrackList';
+import { SquareTrackList, TrackRows } from '@/components/HomeLists';
 import { useRouter , useFocusEffect } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useColorScheme } from '@/hooks/useColorScheme';
@@ -20,6 +21,9 @@ import { useConnectivity } from '@/hooks/useConnectivity';
 import { GreetingHeader } from '@/components/GreetingHeader';
 import { QuickActions } from '@/components/QuickActions';
 import { SectionHeader } from '@/components/SectionHeader';
+import { buildPersonalizedRecommendations } from '@/lib/recommendation-engine';
+import { DiscoveryRecommendations } from '@/lib/discovery-recommendations';
+import { YuviSmartRadio } from '@/lib/yuvi-smart-radio';
 
 const KWORD_URL = 'https://kworb.net/spotify/';
 const REGION_URL_MAP_KEY = 'openspot_region_url_map_v1';
@@ -39,12 +43,12 @@ export default function HomeScreen() {
   const isDark = colorScheme !== 'light';
   const theme = useMemo(
     () => ({
-      background: isDark ? '#050505' : '#f5efe6',
-      surface: isDark ? '#121212' : '#fffaf2',
-      surfaceElevated: isDark ? '#1b1b1b' : '#efe4d6',
+      background: isDark ? '#121212' : '#f5efe6',
+      surface: isDark ? '#181818' : '#fffaf2',
+      surfaceElevated: isDark ? '#242424' : '#efe4d6',
       textPrimary: isDark ? '#ffffff' : '#2d2219',
       textSecondary: isDark ? '#a9a9a9' : '#7a6251',
-      border: isDark ? '#272727' : '#e4d5c5',
+      border: isDark ? '#282828' : '#e4d5c5',
       accent: isDark ? '#1DB954' : '#167c3a',
     }),
     [isDark]
@@ -63,6 +67,21 @@ export default function HomeScreen() {
   const [regionUrlMap, setRegionUrlMap] = useState<Record<string, string>>({});
   const [trendingCache, setTrendingCache] = useState<Record<string, Track>>({});
   const [recentlyPlayedTracks, setRecentlyPlayedTracks] = useState<Track[]>([]);
+  const [discoveryTracks, setDiscoveryTracks] = useState<Track[]>([]);
+  const [dailyMixTracks, setDailyMixTracks] = useState<Track[]>([]);
+  const [discoverWeeklyTracks, setDiscoverWeeklyTracks] = useState<Track[]>([]);
+  const [songRadioTracks, setSongRadioTracks] = useState<Track[]>([]);
+  const discoverySeedArtists = useMemo(() => Array.from(new Set(
+    [...likedTracks, ...recentlyPlayedTracks]
+      .map((track) => track.artist)
+      .filter((artist) => Boolean(artist && artist.trim()))
+  )).slice(0, 4), [likedTracks, recentlyPlayedTracks]);
+  const personalizedTracks = useMemo(
+    () => buildPersonalizedRecommendations(
+      [...trendingTracks, ...discoveryTracks], recentlyPlayedTracks, likedTracks, currentTrack, 20
+    ),
+    [trendingTracks, discoveryTracks, recentlyPlayedTracks, likedTracks, currentTrack]
+  );
   const [showFirstRunSetup, setShowFirstRunSetup] = useState(false);
   const [setupRegion, setSetupRegion] = useState<string>('auto');
   const [setupLanguage, setSetupLanguage] = useState<string>('en');
@@ -190,6 +209,48 @@ export default function HomeScreen() {
   useEffect(() => {
     void loadRecentlyPlayed();
   }, [loadRecentlyPlayed]);
+
+  // Discovery runs independently in the background; playback never waits for it.
+  useEffect(() => {
+    let active = true;
+    if (discoverySeedArtists.length === 0) {
+      setDiscoveryTracks([]);
+      return () => { active = false; };
+    }
+    void DiscoveryRecommendations.getCandidates(discoverySeedArtists)
+      .then((tracks) => { if (active) setDiscoveryTracks(tracks); })
+      .catch((error) => console.warn('[Discovery] Recommendation fetch failed:', error));
+    return () => { active = false; };
+  }, [discoverySeedArtists]);
+
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      const pool = [...discoveryTracks, ...trendingTracks];
+      if (!pool.length) return;
+      const daily = await YuviSmartRadio.rank(pool, recentlyPlayedTracks, likedTracks, 30);
+      if (!active) return;
+      setDailyMixTracks(daily);
+      const weekKey = 'YUVI_DISCOVER_WEEKLY_LOCAL_V1';
+      try {
+        const raw = await AsyncStorage.getItem(weekKey);
+        const saved = raw ? JSON.parse(raw) as { week: number; tracks: Track[] } : null;
+        const week = Math.floor(Date.now() / (7 * 86400000));
+        if (saved && saved.week === week && Array.isArray(saved.tracks) && saved.tracks.length) {
+          setDiscoverWeeklyTracks(saved.tracks);
+        } else {
+          await AsyncStorage.setItem(weekKey, JSON.stringify({ week, tracks: daily }));
+          if (active) setDiscoverWeeklyTracks(daily);
+        }
+      } catch { if (active) setDiscoverWeeklyTracks(daily); }
+      const seed = currentTrack || recentlyPlayedTracks[0];
+      if (seed) {
+        const radio = await YuviSmartRadio.buildRadio(seed, recentlyPlayedTracks, likedTracks, 25);
+        if (active) setSongRadioTracks(radio);
+      }
+    })().catch((error) => console.warn('[YUVI Mixes] build failed:', error));
+    return () => { active = false; };
+  }, [discoveryTracks, trendingTracks, recentlyPlayedTracks, likedTracks, currentTrack]);
 
   useEffect(() => {
     (async () => {
@@ -381,62 +442,21 @@ export default function HomeScreen() {
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.scrollContent}
           >
-            <GreetingHeader />
-            <QuickActions
-              onShuffleLiked={handleShuffleLiked}
-              onDownloads={handleDownloadsNav}
-              onLibrary={handleLibraryNav}
-            />
-
-            {trendingEnabled && (
-              <View>
-                <SectionHeader
-                  title={t('home.trending_in', { region: countryLoading ? '...' : (formattedActiveRegion || t('home.your_country')) })}
-                />
-                {trendingTracks.length > 0 ? (
-                  <HorizontalTrackList
-                    title=""
-                    tracks={trendingTracks}
-                    onTrackSelect={handleHomeTrackSelect}
-                    isPlaying={isPlaying}
-                    currentTrack={currentTrack}
-                  />
-                ) : (
-                  Object.keys(regionUrlMap).length > 0 && (
-                    <Text style={{ color: theme.textSecondary, textAlign: 'center', marginTop: 8, marginBottom: 16 }}>
-                      {t('home.loading_trending')}
-                    </Text>
-                  )
-                )}
-              </View>
-            )}
-
-            <View style={{ marginTop: 16 }}>
-              <SectionHeader title={t('home.liked_songs')} onSeeAll={handleLibraryNav} />
-              {likedTracks.length > 0 ? (
-                <HorizontalTrackList
-                  title=""
-                  tracks={likedTracks}
-                  onTrackSelect={handleHomeTrackSelect}
-                  isPlaying={isPlaying}
-                  currentTrack={currentTrack}
-                />
-              ) : (
-                <View style={[styles.emptyBox, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-                  <Ionicons name="heart-outline" size={24} color={theme.textSecondary} />
-                  <Text style={[styles.emptyText, { color: theme.textSecondary }]}>
-                    {t('home.empty_liked')}
-                  </Text>
-                </View>
-              )}
+            <View style={styles.heroRow}>
+              <GreetingHeader />
+              <QuickActions
+                onShuffleLiked={handleShuffleLiked}
+                onDownloads={handleDownloadsNav}
+                onLibrary={handleLibraryNav}
+              />
             </View>
 
-            <View style={{ marginTop: 16 }}>
+            <View>
               <SectionHeader title={t('home.continue_listening')} />
               {recentlyPlayedTracks.length > 0 ? (
-                <HorizontalTrackList
-                  title=""
+                <SquareTrackList
                   tracks={recentlyPlayedTracks.slice(0, 10)}
+                  size={132}
                   onTrackSelect={handleHomeTrackSelect}
                   isPlaying={isPlaying}
                   currentTrack={currentTrack}
@@ -450,6 +470,78 @@ export default function HomeScreen() {
                 </View>
               )}
             </View>
+
+            {personalizedTracks.length > 0 && (
+              <View style={{ marginTop: 16 }}>
+                <SectionHeader title="Picked for you" />
+                <TrackRows
+                  tracks={personalizedTracks.slice(0, 4)}
+                  queue={personalizedTracks}
+                  onTrackSelect={handleHomeTrackSelect}
+                  isPlaying={isPlaying}
+                  currentTrack={currentTrack}
+                />
+              </View>
+            )}
+
+            {dailyMixTracks.length > 0 && (
+              <View style={{ marginTop: 16 }}>
+                <SectionHeader title="Daily Mix" />
+                <SquareTrackList tracks={dailyMixTracks} size={112} onTrackSelect={handleHomeTrackSelect} isPlaying={isPlaying} currentTrack={currentTrack} />
+              </View>
+            )}
+
+            {discoverWeeklyTracks.length > 0 && (
+              <View style={{ marginTop: 16 }}>
+                <SectionHeader title="Discover Weekly" />
+                <SquareTrackList tracks={discoverWeeklyTracks} size={112} onTrackSelect={handleHomeTrackSelect} isPlaying={isPlaying} currentTrack={currentTrack} />
+              </View>
+            )}
+
+            {songRadioTracks.length > 0 && (
+              <View style={{ marginTop: 16 }}>
+                <SectionHeader title={`Song Radio${currentTrack ? ` · ${currentTrack.title}` : ''}`} />
+                <SquareTrackList tracks={songRadioTracks} size={112} onTrackSelect={handleHomeTrackSelect} isPlaying={isPlaying} currentTrack={currentTrack} />
+              </View>
+            )}
+
+            <View style={{ marginTop: 16 }}>
+              <SectionHeader title={t('home.liked_songs')} onSeeAll={handleLibraryNav} />
+              {likedTracks.length > 0 ? (
+                <SquareTrackList tracks={likedTracks} size={112} onTrackSelect={handleHomeTrackSelect} isPlaying={isPlaying} currentTrack={currentTrack} />
+              ) : (
+                <View style={[styles.emptyBox, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+                  <Ionicons name="heart-outline" size={24} color={theme.textSecondary} />
+                  <Text style={[styles.emptyText, { color: theme.textSecondary }]}>
+                    {t('home.empty_liked')}
+                  </Text>
+                </View>
+              )}
+            </View>
+
+            {trendingEnabled && (
+              <View style={{ marginTop: 16 }}>
+                <SectionHeader
+                  title={t('home.trending_in', { region: countryLoading ? '...' : (formattedActiveRegion || t('home.your_country')) })}
+                />
+                {trendingTracks.length > 0 ? (
+                  <SquareTrackList
+                    tracks={trendingTracks}
+                    size={84}
+                    showArtist={false}
+                    onTrackSelect={handleHomeTrackSelect}
+                    isPlaying={isPlaying}
+                    currentTrack={currentTrack}
+                  />
+                ) : (
+                  Object.keys(regionUrlMap).length > 0 && (
+                    <Text style={{ color: theme.textSecondary, textAlign: 'center', marginTop: 8, marginBottom: 16 }}>
+                      {t('home.loading_trending')}
+                    </Text>
+                  )
+                )}
+              </View>
+            )}
 
             <View style={{ height: 140 }} />
           </ScrollView>
@@ -605,6 +697,7 @@ export default function HomeScreen() {
           </View>
         </View>
       </Modal>
+      <RecommendationFeedbackHost />
     </SafeAreaView>
   );
 }
@@ -737,6 +830,13 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingBottom: 22,
+  },
+  heroRow: {
+    flexDirection: 'row',
+    marginHorizontal: 16,
+    marginTop: 8,
+    marginBottom: 12,
+    gap: 10,
   },
   emptyBox: {
     marginHorizontal: 16,

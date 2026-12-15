@@ -1,10 +1,11 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Animated } from 'react-native';
+import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import {
   View,
   Text,
   TextInput,
   TouchableOpacity,
-  Linking,
   StyleSheet,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -12,7 +13,9 @@ import * as Haptics from 'expo-haptics';
 import { useRouter } from 'expo-router';
 import { useColorScheme } from '@/hooks/useColorScheme';
 import { ThemeMode, useThemeMode } from '@/hooks/theme-mode';
+import { User, Settings } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
+import { addRecentQuery } from '@/lib/recent-searches';
 
 interface UseSearchReturn {
   query: string;
@@ -29,6 +32,43 @@ interface UseSearchReturn {
   searchTracks: (searchQuery: string, type?: 'track' | 'album' | 'artist' | 'playlist') => Promise<void>;
   loadMore: () => Promise<void>;
   clearResults: () => void;
+}
+
+const AnimatedView = Animated.View;
+const SEARCH_TABS: { type: 'track' | 'album' | 'artist' | 'playlist'; key: string }[] = [
+  { type: 'track', key: 'components.songs_tab' },
+  { type: 'album', key: 'components.albums_tab' },
+  { type: 'artist', key: 'components.artists_tab' },
+  { type: 'playlist', key: 'components.playlists_tab' },
+];
+
+function ThemeModeGlyph({ mode, color }: { mode: ThemeMode; color: string }) {
+  const motion = useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    motion.setValue(0.72);
+    Animated.spring(motion, { toValue: 1, useNativeDriver: true, friction: 5, tension: 90 }).start();
+  }, [mode, motion]);
+
+  return (
+    <AnimatedView style={{ transform: [{ scale: motion }, { rotate: motion.interpolate({ inputRange: [0.72, 1], outputRange: ['-18deg', '0deg'] }) }] }}>
+      <Svg width={23} height={23} viewBox="0 0 24 24" fill="none">
+        {mode === 'light' ? (
+          <>
+            <Circle cx="12" cy="12" r="4" stroke={color} strokeWidth="1.8" />
+            <Path d="M12 2v2.2M12 19.8V22M4.93 4.93l1.55 1.55m11.04 11.04 1.55 1.55M2 12h2.2m15.6 0H22M4.93 19.07l1.55-1.55M17.52 6.48l1.55-1.55" stroke={color} strokeWidth="1.8" strokeLinecap="round" />
+          </>
+        ) : mode === 'dark' ? (
+          <Path d="M20.2 15.2A8.5 8.5 0 0 1 8.8 3.8 8.7 8.7 0 1 0 20.2 15.2Z" stroke={color} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+        ) : (
+          <>
+            <Rect x="3" y="4" width="18" height="13" rx="2" stroke={color} strokeWidth="1.8" />
+            <Path d="M8 21h8M12 17v4" stroke={color} strokeWidth="1.8" strokeLinecap="round" />
+            <Circle cx="12" cy="10.5" r="2.2" stroke={color} strokeWidth="1.5" />
+          </>
+        )}
+      </Svg>
+    </AnimatedView>
+  );
 }
 
 interface TopBarProps {
@@ -58,15 +98,33 @@ export function TopBar({
   const { query, setQuery, searchTracks, clearResults, searchType, setSearchType } = searchState;
   const router = useRouter();
 
+  const lastSearchedRef = useRef('');
+
+  useEffect(() => {
+    if (currentView !== 'search') return;
+    const q = query.trim();
+    if (q.length < 2) return;
+    const key = `${searchType}:${q}`;
+    if (lastSearchedRef.current === key) return;
+    const timer = setTimeout(() => {
+      lastSearchedRef.current = key;
+      searchTracks(q, searchType);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [query, searchType, currentView, searchTracks]);
+
   const handleSearchSubmit = () => {
     if (query.trim()) {
+      lastSearchedRef.current = `${searchType}:${query.trim()}`;
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
       searchTracks(query.trim(), searchType);
+      addRecentQuery(query);
       onSearchStart();
     }
   };
 
   const handleSearchTypeToggle = (type: 'track' | 'album' | 'artist' | 'playlist') => {
+    Haptics.selectionAsync();
     setSearchType(type);
   };
 
@@ -96,120 +154,95 @@ export function TopBar({
   };
 
   const handleTitlePress = () => {
-    Linking.openURL('https://github.com/BlackHatDevX/openspot-music-app');
+    // Intentionally no external navigation from the Home header.
   };
 
-  const modeOptions: ThemeMode[] = ['light', 'dark', 'auto'];
+  const cycleTheme = () => {
+    const nextMode: ThemeMode = mode === 'light' ? 'dark' : mode === 'dark' ? 'auto' : 'light';
+    Haptics.selectionAsync();
+    setMode(nextMode);
+  };
 
   return (
     <View
       style={[
         styles.container,
         {
-          backgroundColor: isDark ? '#000' : '#f5efe6',
-          borderBottomColor: isDark ? '#333' : '#e4d5c5',
+          backgroundColor: isDark ? '#121212' : '#f5efe6',
+          borderBottomColor: isDark ? '#282828' : '#e4d5c5',
         },
       ]}
     >
       <View style={styles.content}>
-        {currentView === 'search' && (
-          <TouchableOpacity
-            style={styles.backButton}
-            onPress={handleBackPress}
-          >
-            <Ionicons name="arrow-back" size={24} color={isDark ? '#fff' : '#111'} />
-          </TouchableOpacity>
-        )}
-
         <View style={styles.centerContent}>
           {currentView === 'home' ? (
-            <TouchableOpacity onPress={handleTitlePress} activeOpacity={0.8}>
-              <Text style={[styles.title, styles.homeTitle, { color: accent }]}>{t('components.openspot')}</Text>
-            </TouchableOpacity>
+            <View style={styles.homeTitleRow}>
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel="Your Library"
+                activeOpacity={0.8}
+                style={[styles.homeLibraryButton, { borderColor: accent }]}
+              >
+                <User size={18} color={accent} strokeWidth={2.2} />
+              </TouchableOpacity>
+              <TouchableOpacity onPress={handleTitlePress} activeOpacity={0.8}>
+                <Text style={[styles.title, styles.homeTitle, { color: accent }]}>{t('components.openspot')}</Text>
+              </TouchableOpacity>
+            </View>
           ) : (
             <View style={styles.searchViewContainer}>
-              <View style={[styles.searchContainer, { backgroundColor: isDark ? '#1a1a1a' : '#fffaf2' }]}>
-                <TextInput
-                  style={[styles.searchInput, { fontSize: placeholderFontSize, color: isDark ? '#fff' : '#2d2219' }]}
-                  placeholder={t('components.search_placeholder')}
-                  placeholderTextColor={isDark ? '#888' : '#8a6e5a'}
-                  value={query}
-                  onChangeText={handleSearchChange}
-                  onSubmitEditing={handleSearchSubmit}
-                  onFocus={handleSearchFocus}
-                  onBlur={handleSearchBlur}
-                  autoFocus={autoFocus || currentView === 'search'}
-                  returnKeyType="search"
-                />
-                {query.length > 0 && (
-                  <TouchableOpacity
-                    style={styles.clearButton}
-                    onPress={() => handleSearchChange('')}
-                  >
-                    <Ionicons name="close-circle" size={20} color={isDark ? '#888' : '#8a6e5a'} />
-                  </TouchableOpacity>
-                )}
+              <View style={styles.searchRow}>
                 <TouchableOpacity
-                  style={styles.searchSubmitButton}
-                  onPress={handleSearchSubmit}
-                  disabled={!query.trim()}
+                  accessibilityRole="button"
+                  accessibilityLabel="Back"
+                  onPress={handleBackPress}
+                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                  style={styles.backButton}
                 >
-                  <Ionicons
-                    name="search"
-                    size={18}
-                    color={query.trim() ? accent : isDark ? "#444" : "#b8a08c"}
+                  <Ionicons name="arrow-back" size={26} color={isDark ? '#fff' : '#2d2219'} />
+                </TouchableOpacity>
+                <View style={[styles.searchContainer, { backgroundColor: isDark ? '#2a2a2a' : '#fffaf2' }]}>
+                  <TextInput
+                    style={[styles.searchInput, { fontSize: placeholderFontSize, color: isDark ? '#fff' : '#2d2219' }]}
+                    placeholder={t('components.search_placeholder_spotify', { defaultValue: 'What do you want to listen to?' })}
+                    placeholderTextColor={isDark ? '#9a9a9a' : '#8a6e5a'}
+                    value={query}
+                    onChangeText={handleSearchChange}
+                    onSubmitEditing={handleSearchSubmit}
+                    onFocus={handleSearchFocus}
+                    onBlur={handleSearchBlur}
+                    autoFocus={autoFocus || currentView === 'search'}
+                    returnKeyType="search"
+                    selectionColor="#1DB954"
+                    cursorColor="#1DB954"
                   />
-                </TouchableOpacity>
+                  {query.length > 0 && (
+                    <TouchableOpacity style={styles.clearButton} onPress={() => handleSearchChange('')}>
+                      <Ionicons name="close-circle" size={20} color={isDark ? '#9a9a9a' : '#8a6e5a'} />
+                    </TouchableOpacity>
+                  )}
+                </View>
               </View>
-              <View style={[styles.searchTypeToggle, { backgroundColor: isDark ? '#1a1a1a' : '#fffaf2' }]}>
-                <TouchableOpacity
-                  style={[styles.toggleButton, searchType === 'track' && [styles.toggleButtonActive, { backgroundColor: accent }]]}
-                  onPress={() => handleSearchTypeToggle('track')}
-                >
-                  <Text
-                    style={[styles.toggleButtonText, { color: isDark ? '#888' : '#8a6e5a' }, searchType === 'track' && styles.toggleButtonTextActive]}
-                    allowFontScaling={false}
-                    numberOfLines={1}
-                  >
-                    {t('components.songs_tab')}
-                  </Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[styles.toggleButton, searchType === 'album' && [styles.toggleButtonActive, { backgroundColor: accent }]]}
-                  onPress={() => handleSearchTypeToggle('album')}
-                >
-                  <Text
-                    style={[styles.toggleButtonText, { color: isDark ? '#888' : '#8a6e5a' }, searchType === 'album' && styles.toggleButtonTextActive]}
-                    allowFontScaling={false}
-                    numberOfLines={1}
-                  >
-                    {t('components.albums_tab')}
-                  </Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[styles.toggleButton, searchType === 'artist' && [styles.toggleButtonActive, { backgroundColor: accent }]]}
-                  onPress={() => handleSearchTypeToggle('artist')}
-                >
-                  <Text
-                    style={[styles.toggleButtonText, { color: isDark ? '#888' : '#8a6e5a' }, searchType === 'artist' && styles.toggleButtonTextActive]}
-                    allowFontScaling={false}
-                    numberOfLines={1}
-                  >
-                    {t('components.artists_tab')}
-                  </Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[styles.toggleButton, searchType === 'playlist' && [styles.toggleButtonActive, { backgroundColor: accent }]]}
-                  onPress={() => handleSearchTypeToggle('playlist')}
-                >
-                  <Text
-                    style={[styles.toggleButtonText, { color: isDark ? '#888' : '#8a6e5a' }, searchType === 'playlist' && styles.toggleButtonTextActive]}
-                    allowFontScaling={false}
-                    numberOfLines={1}
-                  >
-                    {t('components.playlists_tab')}
-                  </Text>
-                </TouchableOpacity>
+              <View style={styles.chipRow}>
+                {SEARCH_TABS.map((tab) => {
+                  const active = searchType === tab.type;
+                  return (
+                    <TouchableOpacity
+                      key={tab.type}
+                      style={[styles.chip, { backgroundColor: active ? accent : isDark ? '#2a2a2a' : '#eadfd2' }]}
+                      onPress={() => handleSearchTypeToggle(tab.type)}
+                      activeOpacity={0.8}
+                    >
+                      <Text
+                        style={[styles.chipText, { color: active ? '#000' : isDark ? '#fff' : '#2d2219' }]}
+                        allowFontScaling={false}
+                        numberOfLines={1}
+                      >
+                        {t(tab.key)}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
               </View>
             </View>
           )}
@@ -218,35 +251,23 @@ export function TopBar({
         {currentView === 'home' && (
           <View style={styles.homeActions}>
             <TouchableOpacity
-              style={[styles.homeSearchButton, { backgroundColor: isDark ? '#1a1a1a' : '#fffaf2' }]}
-              onPress={onSearchClick}
-              activeOpacity={0.85}
+              accessibilityRole="button"
+              accessibilityLabel={`Theme: ${mode}. Tap to change theme`}
+              style={[styles.iconActionButton, { backgroundColor: isDark ? '#1a1a1a' : '#fffaf2' }]}
+              onPress={cycleTheme}
+              activeOpacity={0.8}
             >
-              <Ionicons name="search" size={18} color={accent} />
+              <ThemeModeGlyph mode={mode} color={accent} />
             </TouchableOpacity>
-            <View style={[styles.modeSwitcher, { backgroundColor: isDark ? '#1a1a1a' : '#fffaf2' }]}>
-              {modeOptions.map((option) => {
-                const isActive = mode === option;
-                return (
-                  <TouchableOpacity
-                    key={option}
-                    style={[styles.modeButton, isActive && [styles.modeButtonActive, { backgroundColor: accent }]]}
-                    onPress={() => setMode(option)}
-                    activeOpacity={0.8}
-                  >
-                    <Text
-                      style={[
-                        styles.modeButtonText,
-                        { color: isDark ? '#888' : '#8a6e5a' },
-                        isActive && styles.modeButtonTextActive,
-                      ]}
-                    >
-                      {option === 'auto' ? t('components.theme_auto') : option === 'light' ? t('components.theme_light') : t('components.theme_dark')}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="Settings"
+              style={[styles.iconActionButton, { backgroundColor: isDark ? '#1a1a1a' : '#fffaf2' }]}
+              onPress={() => router.push('/settings')}
+              activeOpacity={0.8}
+            >
+              <Settings size={21} color={accent} strokeWidth={2} />
+            </TouchableOpacity>
           </View>
         )}
       </View>
@@ -267,10 +288,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 8,
   },
-  backButton: {
-    marginRight: 16,
-    padding: 8,
-  },
   centerContent: {
     flex: 1,
     justifyContent: 'center',
@@ -288,83 +305,43 @@ const styles = StyleSheet.create({
   searchViewContainer: {
     gap: 8,
   },
+  searchRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  backButton: { width: 28, alignItems: 'center', justifyContent: 'center' },
+  chipRow: { flexDirection: 'row', gap: 8 },
+  chip: { paddingVertical: 7, paddingHorizontal: 14, borderRadius: 18 },
+  chipText: { fontSize: 13, fontWeight: '500' },
   searchContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#1a1a1a',
-    borderRadius: 25,
+    flex: 1,
+    backgroundColor: '#2a2a2a',
+    borderRadius: 24,
     paddingHorizontal: 16,
-    height: 40,
+    height: 44,
   },
   searchInput: {
     flex: 1,
     color: '#fff',
     fontSize: 16,
-    height: 40,
+    height: 44,
   },
   clearButton: {
     marginLeft: 8,
     padding: 2,
   },
-  searchSubmitButton: {
-    marginLeft: 8,
-    padding: 4,
-  },
-  modeSwitcher: {
-    borderRadius: 16,
-    flexDirection: 'row',
-    padding: 3,
-  },
+  homeTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  homeLibraryButton: { width: 36, height: 36, borderRadius: 18, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
   homeActions: {
     marginLeft: 10,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
   },
-  homeSearchButton: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+  iconActionButton: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  modeButton: {
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 12,
-  },
-  modeButtonActive: {},
-  modeButtonText: {
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  modeButtonTextActive: {
-    color: '#fff',
-  },
-  searchTypeToggle: {
-    flexDirection: 'row',
-    backgroundColor: '#1a1a1a',
-    borderRadius: 20,
-    padding: 4,
-  },
-  toggleButton: {
-    flex: 1,
-    paddingVertical: 6,
-    paddingHorizontal: 4,
-    borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-    minWidth: 0,
-  },
-  toggleButtonActive: {
-    backgroundColor: '#1DB954',
-  },
-  toggleButtonText: {
-    color: '#888',
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  toggleButtonTextActive: {
-    color: '#fff',
   },
 });

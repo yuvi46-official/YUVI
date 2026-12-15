@@ -4,6 +4,7 @@ import { MusicAPI } from '../lib/music-api';
 
 interface UseSearchReturn {
   query: string;
+  submittedQuery: string;
   setQuery: (query: string) => void;
   results: Track[];
   albums: Album[];
@@ -21,6 +22,7 @@ interface UseSearchReturn {
 
 export function useSearch(): UseSearchReturn {
   const [query, setQuery] = useState('');
+  const [submittedQuery, setSubmittedQuery] = useState('');
   const [results, setResults] = useState<Track[]>([]);
   const [albums, setAlbums] = useState<Album[]>([]);
   const [artists, setArtists] = useState<Artist[]>([]);
@@ -70,6 +72,7 @@ export function useSearch(): UseSearchReturn {
     const abortController = new AbortController();
     abortControllerRef.current = abortController;
     currentSearchRef.current = searchQuery;
+    setSubmittedQuery(searchQuery);
 
     setIsLoading(true);
     setError(null);
@@ -210,6 +213,7 @@ export function useSearch(): UseSearchReturn {
     setIsLoading(false);
     isLoadingMoreRef.current = false;
     currentSearchRef.current = '';
+    setSubmittedQuery('');
   }, []);
 
 
@@ -223,6 +227,7 @@ export function useSearch(): UseSearchReturn {
 
   return {
     query,
+    submittedQuery,
     setQuery,
     results,
     albums,

@@ -9,6 +9,9 @@ export interface Track {
   albumId: string;
   releaseDate: string;
   genre: string;
+  /** Optional metadata used by personal recommendations. */
+  language?: string;
+  mood?: string | string[];
   duration: number;
   audioQuality: {
     maximumBitDepth: number;

@@ -13,12 +13,16 @@ import { Ionicons } from '@expo/vector-icons';
 import { Track, Album, Artist, PlaylistSearchItem } from '@/types/music';
 import { MusicAPI } from '@/lib/music-api';
 import { useLikedSongs } from '@/hooks/useLikedSongs';
+import { addRecent, addRecentQuery, useRecentItems } from '@/lib/recent-searches';
+import { RecentSearches } from '@/components/RecentSearches';
+import { SearchSuggestions } from '@/components/SearchSuggestions';
 import { useRouter } from 'expo-router';
 import { useColorScheme } from '@/hooks/useColorScheme';
 import { useTranslation } from 'react-i18next';
 
 interface UseSearchReturn {
   query: string;
+  submittedQuery?: string;
   setQuery: (query: string) => void;
   results: Track[];
   albums: Album[];
@@ -61,8 +65,9 @@ export function SearchResults({
     accent: isDark ? '#1DB954' : '#167c3a',
   };
   const router = useRouter();
-  const { results, albums, artists, playlists, isLoading, error, hasMore, loadMore, query, searchType } = searchState;
+  const { results, albums, artists, playlists, isLoading, error, hasMore, loadMore, query, searchType, submittedQuery, searchTracks } = searchState;
   const { isLiked, toggleLike } = useLikedSongs();
+  const recents = useRecentItems();
   const displayData =
     searchType === 'track'
       ? results
@@ -71,6 +76,18 @@ export function SearchResults({
       : searchType === 'artist'
       ? artists
       : playlists;
+
+  const playTrack = (item: Track, index: number, list: Track[] = results) => {
+    addRecent({
+      kind: 'track',
+      id: String(item.id),
+      title: item.title,
+      subtitle: item.artist,
+      image: MusicAPI.getOptimalImage(item.images),
+      track: item,
+    });
+    onTrackSelect(item, list, index);
+  };
 
   const renderTrackItem = ({ item, index }: { item: Track; index: number }) => {
     const isCurrentTrack = currentTrack?.id === item.id;
@@ -83,7 +100,7 @@ export function SearchResults({
           { backgroundColor: theme.surface, borderColor: theme.border },
           isCurrentTrack && [styles.currentTrackItem, { borderColor: theme.accent }],
         ]}
-        onPress={() => onTrackSelect(item, results, index)}
+        onPress={() => playTrack(item, index)}
       >
         <Image
           source={{ uri: MusicAPI.getOptimalImage(item.images) }}
@@ -141,7 +158,7 @@ export function SearchResults({
 
           <TouchableOpacity
             style={styles.actionButton}
-            onPress={() => onTrackSelect(item, results, index)}
+            onPress={() => playTrack(item, index)}
           >
             <Ionicons
               name={isCurrentTrack && isPlaying ? "pause" : "play"}
@@ -160,7 +177,7 @@ export function SearchResults({
     return (
       <TouchableOpacity
         style={[styles.albumItem, { backgroundColor: theme.surface, borderColor: theme.border }]}
-        onPress={() =>
+        onPress={() => {
           router.push({
             pathname: '/media/[type]/[id]',
             params: {
@@ -170,8 +187,8 @@ export function SearchResults({
               image: MusicAPI.getOptimalImage(item.images),
               from: '/search',
             },
-          })
-        }
+          });
+        }}
       >
         <Image
           source={{ uri: MusicAPI.getOptimalImage(item.images) }}
@@ -197,7 +214,7 @@ export function SearchResults({
     return (
       <TouchableOpacity
         style={[styles.albumItem, { backgroundColor: theme.surface, borderColor: theme.border }]}
-        onPress={() =>
+        onPress={() => {
           router.push({
             pathname: '/media/[type]/[id]',
             params: {
@@ -207,8 +224,8 @@ export function SearchResults({
               image: MusicAPI.getOptimalImage(item.images),
               from: '/search',
             },
-          })
-        }
+          });
+        }}
       >
         <Image
           source={{ uri: MusicAPI.getOptimalImage(item.images) }}
@@ -231,7 +248,7 @@ export function SearchResults({
     return (
       <TouchableOpacity
         style={[styles.albumItem, { backgroundColor: theme.surface, borderColor: theme.border }]}
-        onPress={() =>
+        onPress={() => {
           router.push({
             pathname: '/media/[type]/[id]',
             params: {
@@ -241,8 +258,8 @@ export function SearchResults({
               image: MusicAPI.getOptimalImage(item.images),
               from: '/search',
             },
-          })
-        }
+          });
+        }}
       >
         <Image
           source={{ uri: MusicAPI.getOptimalImage(item.images) }}
@@ -280,6 +297,22 @@ export function SearchResults({
     );
   };
 
+  const isTyping = query.trim().length > 0 && query.trim() !== (submittedQuery ?? '').trim();
+  if (isTyping) {
+    return (
+      <View style={[styles.container, { backgroundColor: theme.background }]}>
+        <SearchSuggestions
+          query={query}
+          onSubmit={() => {
+            addRecentQuery(query);
+            searchTracks(query.trim(), searchType);
+          }}
+          onTrackSelect={(track) => playTrack(track, 0, [track])}
+        />
+      </View>
+    );
+  }
+
   if (isLoading && displayData.length === 0) {
     return (
       <View style={styles.loadingContainer}>
@@ -295,6 +328,21 @@ export function SearchResults({
         <Ionicons name="alert-circle" size={48} color="#ff4444" />
         <Text style={styles.errorText}>{t('components.search_error')}</Text>
         <Text style={[styles.errorSubtext, { color: theme.textSecondary }]}>{error}</Text>
+      </View>
+    );
+  }
+
+  if (!query.trim() && recents.length > 0) {
+    return (
+      <View style={[styles.container, { backgroundColor: 'transparent' }]}>
+        <RecentSearches
+          onTrackSelect={onTrackSelect}
+          onQueryPress={(q) => {
+            addRecentQuery(q);
+            searchState.setQuery(q);
+            searchTracks(q, searchType);
+          }}
+        />
       </View>
     );
   }

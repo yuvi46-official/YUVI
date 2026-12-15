@@ -25,6 +25,14 @@ export function useMusicQueue() {
     queueRef.current = queue;
   }, [queue]);
 
+  // Keep imperative queue controls in sync before React schedules the next render.
+  const updateQueue = useCallback((updater: (previous: QueueState) => QueueState) => {
+    const next = updater(queueRef.current);
+    queueRef.current = next;
+    setQueue(next);
+    return next;
+  }, []);
+
 
   useEffect(() => {
     const loadQueue = async () => {
@@ -33,6 +41,7 @@ export function useMusicQueue() {
         if (stored) {
           const parsed = JSON.parse(stored);
           if (parsed.tracks && typeof parsed.currentIndex === 'number') {
+            queueRef.current = parsed;
             setQueue(parsed);
           }
         }
@@ -60,24 +69,24 @@ export function useMusicQueue() {
 
 
   const setQueueTracks = useCallback((tracks: Track[], startIndex: number = 0) => {
-    setQueue({
+    updateQueue(() => ({
       tracks,
       currentIndex: startIndex,
       isShuffled: false,
       originalTracks: tracks,
-    });
-  }, []);
+    }));
+  }, [updateQueue]);
 
   const addToQueue = useCallback((track: Track) => {
-    setQueue(prev => ({
+    updateQueue(prev => ({
       ...prev,
       tracks: [...prev.tracks, track],
       originalTracks: [...prev.originalTracks, track],
     }));
-  }, []);
+  }, [updateQueue]);
 
   const addNext = useCallback((track: Track) => {
-    setQueue(prev => {
+    updateQueue(prev => {
       const insertIndex = prev.currentIndex >= 0 ? prev.currentIndex + 1 : prev.tracks.length;
       const nextTracks = [...prev.tracks];
       nextTracks.splice(insertIndex, 0, track);
@@ -90,10 +99,10 @@ export function useMusicQueue() {
 
       return { ...prev, tracks: nextTracks, originalTracks: nextOriginalTracks };
     });
-  }, []);
+  }, [updateQueue]);
 
   const removeFromQueue = useCallback((index: number) => {
-    setQueue(prev => {
+    updateQueue(prev => {
       if (index < 0 || index >= prev.tracks.length) return prev;
 
       const removedTrack = prev.tracks[index];
@@ -120,10 +129,10 @@ export function useMusicQueue() {
         currentIndex: nextCurrentIndex,
       };
     });
-  }, []);
+  }, [updateQueue]);
 
   const moveQueueItem = useCallback((fromIndex: number, toIndex: number) => {
-    setQueue(prev => {
+    updateQueue(prev => {
       if (
         fromIndex < 0 || toIndex < 0 ||
         fromIndex >= prev.tracks.length || toIndex >= prev.tracks.length ||
@@ -146,7 +155,7 @@ export function useMusicQueue() {
         currentIndex: nextCurrentIndex,
       };
     });
-  }, []);
+  }, [updateQueue]);
 
   const getCurrentTrack = useCallback((): Track | null => {
     const q = queueRef.current;
@@ -157,38 +166,38 @@ export function useMusicQueue() {
 
   const playNext = useCallback((): Track | null => {
     let result: Track | null = null;
-    setQueue(prev => {
+    updateQueue(prev => {
       const nextIndex = prev.currentIndex + 1;
       if (nextIndex >= prev.tracks.length) return prev;
       result = prev.tracks[nextIndex];
       return { ...prev, currentIndex: nextIndex };
     });
     return result;
-  }, []);
+  }, [updateQueue]);
 
   const playPrevious = useCallback((): Track | null => {
     let result: Track | null = null;
-    setQueue(prev => {
+    updateQueue(prev => {
       const prevIndex = prev.currentIndex - 1;
       if (prevIndex < 0) return prev;
       result = prev.tracks[prevIndex];
       return { ...prev, currentIndex: prevIndex };
     });
     return result;
-  }, []);
+  }, [updateQueue]);
 
   const setCurrentIndex = useCallback((index: number): Track | null => {
     let result: Track | null = null;
-    setQueue(prev => {
+    updateQueue(prev => {
       if (index < 0 || index >= prev.tracks.length) return prev;
       result = prev.tracks[index];
       return { ...prev, currentIndex: index };
     });
     return result;
-  }, []);
+  }, [updateQueue]);
 
   const shuffleQueue = useCallback(() => {
-    setQueue(prev => {
+    updateQueue(prev => {
       if (prev.tracks.length <= 1) return prev;
 
       const currentTrack = prev.tracks[prev.currentIndex];
@@ -206,10 +215,10 @@ export function useMusicQueue() {
         isShuffled: true,
       };
     });
-  }, []);
+  }, [updateQueue]);
 
   const unshuffleQueue = useCallback(() => {
-    setQueue(prev => {
+    updateQueue(prev => {
       const currentTrack = prev.tracks[prev.currentIndex];
       const newIndex = currentTrack ? prev.originalTracks.findIndex(t => t.id === currentTrack.id) : 0;
       return {
@@ -219,7 +228,7 @@ export function useMusicQueue() {
         isShuffled: false,
       };
     });
-  }, []);
+  }, [updateQueue]);
 
   const toggleShuffle = useCallback(() => {
     if (queueRef.current.isShuffled) {
@@ -231,13 +240,13 @@ export function useMusicQueue() {
   }, [shuffleQueue, unshuffleQueue]);
 
   const clearQueue = useCallback(() => {
-    setQueue({
+    updateQueue(() => ({
       tracks: [],
       currentIndex: -1,
       isShuffled: false,
       originalTracks: [],
-    });
-  }, []);
+    }));
+  }, [updateQueue]);
 
   const hasNext = useMemo(() => queue.currentIndex < queue.tracks.length - 1, [queue.currentIndex, queue.tracks.length]);
   const hasPrevious = useMemo(() => queue.currentIndex > 0, [queue.currentIndex]);

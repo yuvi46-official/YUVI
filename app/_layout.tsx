@@ -46,6 +46,7 @@ function AppNavigation() {
     <LikedSongsProvider>
       <Stack>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen name="account" options={{ headerShown: false }} />
         <Stack.Screen name="+not-found" />
       </Stack>
       <StatusBar style={resolvedScheme === 'dark' ? 'light' : 'dark'} />

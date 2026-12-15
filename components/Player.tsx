@@ -20,6 +20,9 @@ import * as Sharing from 'expo-sharing';
 
 import { Track } from '../types/music';
 import { MusicAPI } from '../lib/music-api';
+import { buildPersonalizedRecommendations } from '../lib/recommendation-engine';
+import { DiscoveryRecommendations } from '../lib/discovery-recommendations';
+import { YuviSmartRadio } from '../lib/yuvi-smart-radio';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { FullScreenPlayer } from './FullScreenPlayer';
 import { useLikedSongs } from '../hooks/useLikedSongs';
@@ -34,6 +37,7 @@ interface PlayerProps {
   onQueueToggle: () => void;
   pendingAutoPlayRef?: React.MutableRefObject<boolean>;
   showToast?: (message: string, type: 'success' | 'error') => void;
+  onSmartQueueEnded?: () => void | Promise<void>;
 }
 
 export function Player({
@@ -44,6 +48,7 @@ export function Player({
   onQueueToggle,
   pendingAutoPlayRef: externalPendingAutoPlayRef,
   showToast,
+  onSmartQueueEnded,
 }: PlayerProps) {
   const { width: windowWidth } = useWindowDimensions();
   const playerReadyRef = useRef(false);
@@ -80,7 +85,7 @@ export function Player({
   const [downloadError, setDownloadError] = useState<string>('');
   const [shareMode, setShareMode] = useState(false);
 
-  const { isLiked, toggleLike } = useLikedSongs();
+  const { isLiked, toggleLike, getLikedSongsAsTrack } = useLikedSongs();
   const { t } = useTranslation();
   const rotationValue = useRef(new Animated.Value(0)).current;
   const rotationAnimationRef = useRef<Animated.CompositeAnimation | null>(null);
@@ -94,6 +99,21 @@ export function Player({
   const isInternalChangeRef = useRef(false);
   const internalChangeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastNextCallRef = useRef(0);
+  const lastRecordedPlayTrackRef = useRef<string | null>(null);
+  const completedTrackRef = useRef<string | null>(null);
+  const autoDjInFlightRef = useRef(false);
+
+  // YUVI_SMART_SIGNALS_PATCH_V2: count a listen as completed after 85% playback.
+  useEffect(() => {
+    if (!track?.id || duration <= 0) return;
+    const id = `${track.provider || 'saavn'}:${String(track.id)}`;
+    if (completedTrackRef.current === id) return;
+    if (position / duration >= 0.85) {
+      completedTrackRef.current = id;
+      void YuviSmartRadio.record(track, 'complete', position);
+    }
+  }, [track, position, duration]);
+
 
   const suppressInternalChanges = useCallback((duration: number = 800) => {
     isInternalChangeRef.current = true;
@@ -234,18 +254,49 @@ export function Player({
   }, [isPlaying, startRotation]);
 
 
+
+  const streamUrlCacheRef = useRef(new Map<string, { url: string; expiresAt: number }>());
+  const streamUrlPendingRef = useRef(new Map<string, Promise<string>>());
+
+  const getStreamCacheKey = (t: Track) =>
+    `${t.provider || 'saavn'}:${String(t.id)}`;
+
   const resolveTrackUrl = async (t: Track): Promise<string> => {
-    try {
-      const offlineData = await AsyncStorage.getItem(`offline_${t.id}`);
-      if (offlineData) {
-        const { fileUri } = JSON.parse(offlineData);
-        if (fileUri) {
-          const info = await FileSystem.getInfoAsync(fileUri);
-          if (info.exists) return fileUri;
+    const key = getStreamCacheKey(t);
+    const cached = streamUrlCacheRef.current.get(key);
+    if (cached && cached.expiresAt > Date.now()) return cached.url;
+    if (cached) streamUrlCacheRef.current.delete(key);
+
+    const pending = streamUrlPendingRef.current.get(key);
+    if (pending) return pending;
+
+    const request = (async () => {
+      try {
+        const offlineData = await AsyncStorage.getItem(`offline_${t.id}`);
+        if (offlineData) {
+          const { fileUri } = JSON.parse(offlineData);
+          if (fileUri) {
+            const info = await FileSystem.getInfoAsync(fileUri);
+            if (info.exists) {
+              streamUrlCacheRef.current.set(key, { url: fileUri, expiresAt: Date.now() + 10 * 60 * 1000 });
+              return fileUri;
+            }
+          }
         }
-      }
-    } catch {}
-    return MusicAPI.getStreamUrl(t.id.toString(), t);
+      } catch {}
+
+      const url = await MusicAPI.getStreamUrl(t.id.toString(), t);
+      if (!url) throw new Error(`No stream URL returned for ${t.title || t.id}`);
+      streamUrlCacheRef.current.set(key, { url, expiresAt: Date.now() + 10 * 60 * 1000 });
+      return url;
+    })();
+
+    streamUrlPendingRef.current.set(key, request);
+    try {
+      return await request;
+    } finally {
+      streamUrlPendingRef.current.delete(key);
+    }
   };
 
 
@@ -258,21 +309,70 @@ export function Player({
     if (Date.now() - lastNextCallRef.current < 300) return;
     lastNextCallRef.current = Date.now();
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    const activeForSkip = track;
+    if (activeForSkip && duration > 0 && position < duration * 0.6) {
+      void YuviSmartRadio.record(activeForSkip, 'skip', position);
+    }
     const queue = musicQueueRef.current;
     const nextTrack = queue.playNext();
     if (nextTrack) {
-      suppressInternalChanges(500);
+      pendingAutoPlayRef.current = true;
+      suppressInternalChanges(1600);
       onPlayingChange(true);
     } else {
-      onPlayingChange(false);
+      // The parent owns the single Auto-DJ queue-end workflow when supplied.
+      if (onSmartQueueEnded) {
+        if (autoDjInFlightRef.current) return;
+        autoDjInFlightRef.current = true;
+        void Promise.resolve(onSmartQueueEnded()).catch((error) => {
+          console.warn('[YUVI] Auto-DJ callback failed:', error);
+          onPlayingChange(false);
+        }).finally(() => {
+          autoDjInFlightRef.current = false;
+        });
+        return;
+      }
+      // Standalone fallback for Player usages outside the main tab layout.
+      void (async () => {
+        try {
+          const recent = await MusicAPI.getRecentlyPlayed();
+          const liked = getLikedSongsAsTrack();
+          const seedTracks = [...liked, ...recent];
+          const seedArtists = Array.from(new Set(seedTracks
+            .map((item) => item.artist)
+            .filter((artist) => Boolean(artist && artist.trim())))).slice(0, 4);
+          if (!seedArtists.length) {
+            onPlayingChange(false);
+            return;
+          }
+          const candidates = await DiscoveryRecommendations.getCandidates(seedArtists);
+          const recommendations = await YuviSmartRadio.rank(candidates, recent, liked, 12);
+          if (!recommendations.length || !musicQueueRef.current?.setQueueTracks) {
+            onPlayingChange(false);
+            return;
+          }
+          const currentQueue = musicQueueRef.current;
+          currentQueue.setQueueTracks(recommendations, 0);
+          pendingAutoPlayRef.current = true;
+          suppressInternalChanges(500);
+          onPlayingChange(true);
+        } catch (error) {
+          console.warn('[YUVI] Auto-discovery failed:', error);
+          onPlayingChange(false);
+        }
+      })();
     }
-  }, [onPlayingChange, suppressInternalChanges]);
+  }, [
+    track, duration, position, onPlayingChange, suppressInternalChanges,
+    onSmartQueueEnded, getLikedSongsAsTrack, pendingAutoPlayRef,
+  ]);
 
   const handlePrevious = useCallback(() => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     const queue = musicQueueRef.current;
     const prevTrack = queue.playPrevious();
     if (prevTrack) {
+      void YuviSmartRadio.record(prevTrack, 'replay');
       suppressInternalChanges(500);
       pendingAutoPlayRef.current = true;
       onPlayingChange(true);
@@ -291,11 +391,33 @@ export function Player({
 
 
   useEffect(() => {
-    const sub = TrackPlayer.addEventListener(Event.PlaybackState, (event) => {
+    const sub = TrackPlayer.addEventListener(Event.PlaybackState, async (event) => {
+      // Record only after TrackPlayer confirms that audio is actually playing.
+      // This also captures queue/automatic next-track playback and avoids
+      // adding tracks whose stream failed before playback began.
+      if (event.state === State.Playing) {
+        try {
+          const activeTrack = await TrackPlayer.getActiveTrack();
+          const activeId = activeTrack?.id == null ? null : String(activeTrack.id);
+          if (activeId) {
+            const playingTrack = musicQueueRef.current?.tracks?.find(
+              (item: Track) => String(item.id) === activeId
+            );
+            if (playingTrack) {
+              await MusicAPI.addToRecentlyPlayed(playingTrack);
+              const playKey = `${playingTrack.provider || 'saavn'}:${String(playingTrack.id)}`;
+              if (lastRecordedPlayTrackRef.current !== playKey) {
+                lastRecordedPlayTrackRef.current = playKey;
+                await YuviSmartRadio.record(playingTrack, 'play');
+              }
+            }
+          }
+        } catch (error) {
+          console.error('[Player] Failed to record recently played track:', error);
+        }
+      }
 
       if (isInternalChangeRef.current) return;
-
-
       if (event.state === State.Playing) {
         if (!isPlaying) onPlayingChange(true);
       } else if (event.state === State.Paused) {
@@ -356,8 +478,15 @@ export function Player({
       queueBuildDebounceRef.current = null;
       if (Math.abs(queueBuildGenRef.current) !== myGen) return;
 
+      // YUVI_NEXT_TRACK_FAST_PATH_V1
       const queueTracks = musicQueue.tracks as Track[];
       const startIndex = musicQueue.currentIndex as number;
+      if (streamUrlCacheRef.current.size > 120) {
+        const keep = new Set(queueTracks.slice(Math.max(0, startIndex - 2), startIndex + 12).map(getStreamCacheKey));
+        for (const key of streamUrlCacheRef.current.keys()) {
+          if (!keep.has(key)) streamUrlCacheRef.current.delete(key);
+        }
+      }
       const orderHash = queueTracks.map(t => t.id).join(',');
       const currentTrack = queueTracks[startIndex];
       const signature = `${currentTrack?.id}|${queueTracks.length}|${startIndex}|${orderHash}`;
@@ -393,70 +522,86 @@ export function Player({
 
       const activeTrack = await TrackPlayer.getActiveTrack();
       const isSameTrack = activeTrack?.id === current.id.toString();
+      let alreadyQueuedCount = 0;
+      let keptNativeQueue = isSameTrack;
 
       try {
-        if (isSameTrack) {
+        if (!isSameTrack) {
+          // Fast path: use the already-resolved next item in TrackPlayer's native queue.
+          const nativeQueue = await TrackPlayer.getQueue();
+          const nativeIndexValue = await TrackPlayer.getCurrentTrack();
+          const nativeCurrentIndex = typeof nativeIndexValue === 'number'
+            ? nativeIndexValue
+            : nativeQueue.findIndex(item => String(item.id) === String(activeTrack?.id));
+          const queuedTargetIndex = nativeQueue.findIndex((item, index) =>
+            index > nativeCurrentIndex && String(item.id) === current.id.toString()
+          );
 
-          const tpQueue = await TrackPlayer.getQueue();
-          const currentIndexInTp = tpQueue.findIndex(item => item.id === current.id.toString());
-          if (currentIndexInTp !== -1) {
-            for (let i = tpQueue.length - 1; i >= 0; i--) {
-              if (i !== currentIndexInTp) {
-                try {
-                  await TrackPlayer.remove(i);
-                } catch {}
-              }
-            }
-          }
-        } else {
-          let currentUrl: string;
-          try {
-            currentUrl = await resolveTrackUrl(current);
-          } catch (streamError) {
-            console.error('[Player] Failed to resolve stream URL:', streamError);
+          if (queuedTargetIndex >= 0) {
+            await TrackPlayer.skip(queuedTargetIndex);
+            if (shouldPlayNow) await TrackPlayer.play();
+            else await TrackPlayer.pause();
+            keptNativeQueue = true;
+          } else {
+            // The next URL is not ready yet: stop the previous song before resolving it.
             await TrackPlayer.pause();
-            onPlayingChange(false);
-            if (showToast) {
-              showToast(t('player.stream_error_message'), 'error');
-            } else {
-              Alert.alert(
-                t('player.stream_error_title'),
-                t('player.stream_error_message')
-              );
-            }
-            return;
-          }
-          const currentItem = {
-            id: current.id.toString(),
-            url: currentUrl,
-            title: current.title,
-            artist: current.artist,
-            artwork: MusicAPI.getOptimalImage(current.images),
-            duration: current.duration ? Math.floor(current.duration / 1000) : undefined,
-          };
-          await TrackPlayer.reset();
-          await TrackPlayer.add([currentItem]);
-
-          const nextTrack = queueTracks[startIndex + 1];
-          if (nextTrack) {
+            let currentUrl: string;
             try {
-              const nextUrl = await resolveTrackUrl(nextTrack);
-              await TrackPlayer.add({
-                id: nextTrack.id.toString(),
-                url: nextUrl,
-                title: nextTrack.title,
-                artist: nextTrack.artist,
-                artwork: MusicAPI.getOptimalImage(nextTrack.images),
-                duration: nextTrack.duration ? Math.floor(nextTrack.duration / 1000) : undefined,
-              });
-            } catch {}
+              currentUrl = await resolveTrackUrl(current);
+            } catch (streamError) {
+              console.error('[Player] Failed to resolve stream URL:', streamError);
+              onPlayingChange(false);
+              if (showToast) {
+                showToast(t('player.stream_error_message'), 'error');
+              } else {
+                Alert.alert(
+                  t('player.stream_error_title'),
+                  t('player.stream_error_message')
+                );
+              }
+              return;
+            }
+            const currentItem = {
+              id: current.id.toString(),
+              url: currentUrl,
+              title: current.title,
+              artist: current.artist,
+              artwork: MusicAPI.getOptimalImage(current.images),
+              duration: current.duration ? Math.floor(current.duration / 1000) : undefined,
+            };
+            await TrackPlayer.reset();
+            await TrackPlayer.add([currentItem]);
+            if (shouldPlayNow) await TrackPlayer.play();
+            else await TrackPlayer.pause();
           }
+        }
 
-          if (shouldPlayNow) await TrackPlayer.play();
-          else await TrackPlayer.pause();
+        if (keptNativeQueue) {
+          // Keep valid upcoming items instead of deleting the whole native queue on every skip.
+          const tpQueue = await TrackPlayer.getQueue();
+          const activeIndexValue = await TrackPlayer.getCurrentTrack();
+          const activeNow = await TrackPlayer.getActiveTrack();
+          const activeIndex = typeof activeIndexValue === 'number' &&
+            String(tpQueue[activeIndexValue]?.id) === String(current.id)
+            ? activeIndexValue
+            : tpQueue.findIndex(item => String(item.id) === String(activeNow?.id));
+          const nativeUpcoming = activeIndex >= 0 ? tpQueue.slice(activeIndex + 1) : [];
+          const expectedUpcoming = queueTracks.slice(startIndex + 1);
+          const prefixMatches = nativeUpcoming.every((item, index) =>
+            expectedUpcoming[index] !== undefined &&
+            String(item.id) === String(expectedUpcoming[index].id)
+          );
+
+          if (prefixMatches) {
+            alreadyQueuedCount = Math.min(nativeUpcoming.length, expectedUpcoming.length);
+          } else if (activeIndex >= 0) {
+            for (let i = tpQueue.length - 1; i > activeIndex; i--) {
+              try { await TrackPlayer.remove(i); } catch {}
+            }
+          }
         }
       } finally {
-        suppressInternalChanges(800);
+        suppressInternalChanges(900);
       }
 
       if (queueBuildAbortRef.current) {
@@ -464,11 +609,20 @@ export function Player({
       }
       queueBuildAbortRef.current = new AbortController();
 
+      // Resolve only tracks not already present in the native queue.
+      // This avoids duplicate queue entries after a fast native skip.
+      const firstUnqueuedIndex = startIndex + 1 + alreadyQueuedCount;
+      void Promise.all(
+        queueTracks.slice(firstUnqueuedIndex, firstUnqueuedIndex + 3).map((item) =>
+          resolveTrackUrl(item).catch(() => null)
+        )
+      );
+
       void (async () => {
         const signal = queueBuildAbortRef.current?.signal;
         if (!signal) return;
         try {
-          for (let i = startIndex + 1; i < queueTracks.length; i++) {
+          for (let i = firstUnqueuedIndex; i < queueTracks.length; i++) {
             if (signal.aborted) break;
             const t = queueTracks[i];
             try {
@@ -485,7 +639,8 @@ export function Player({
               ]);
             } catch {}
           }
-          for (let i = startIndex - 1; i >= 0; i--) {
+          // A retained native queue already contains its previous/current history.
+          if (!keptNativeQueue) for (let i = startIndex - 1; i >= 0; i--) {
             if (signal.aborted) break;
             const t = queueTracks[i];
             try {
@@ -706,7 +861,11 @@ export function Player({
               </Text>
             </View>
           </TouchableOpacity>
-          <TouchableOpacity style={styles.cardIconButton} onPress={() => toggleLike(track)} activeOpacity={0.7}>
+          <TouchableOpacity style={styles.cardIconButton} onPress={async () => {
+            const wasLiked = isLiked(track.id);
+            await toggleLike(track);
+            if (!wasLiked) void YuviSmartRadio.record(track, 'like');
+          }} activeOpacity={0.7}>
             <Ionicons
               name={isLiked(track.id) ? 'heart' : 'heart-outline'}
               size={24}

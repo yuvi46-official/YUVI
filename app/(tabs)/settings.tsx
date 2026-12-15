@@ -11,25 +11,23 @@ import {
   FlatList,
   Share,
   Platform,
+  Image,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { Music2, Palette, Sparkles, Info, ChevronDown, Share2, RefreshCw, Globe2 } from 'lucide-react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
 import { useTranslation } from 'react-i18next';
+import { useRouter } from 'expo-router';
 
 import { useColorScheme } from '@/hooks/useColorScheme';
 import { ThemeMode, useThemeMode } from '@/hooks/theme-mode';
 import { useApiStatus } from '@/hooks/useApiStatus';
 import { useToast } from '@/hooks/useToast';
 const CURRENT_VERSION = '3.1.5';
-const LINKEDIN_URL = 'https://www.linkedin.com/in/jash-gro/';
-const TELEGRAM_URL = 'https://telegram.dog/deveIoper_x';
-const INSTAGRAM_URL = 'https://www.instagram.com/jash_gro/';
-const YOUTUBE_URL = 'https://www.youtube.com/@nerdsClub';
-const TWITTER_URL = 'https://twitter.com/jash_gro';
-const GITHUB_URL = 'https://github.com/BlackHatDevX';
-const UPDATE_CONFIG_URL = 'https://raw.githubusercontent.com/BlackHatDevX/openspot-config/refs/heads/main/update-mobile.json';
+const GITHUB_URL = 'https://github.com/yuvi46-official';
+const UPDATE_CONFIG_URL = 'https://raw.githubusercontent.com/yuvi46-official/YUVI/main/update-mobile.json';
 const KWORD_URL = 'https://kworb.net/spotify/';
 const REGION_OVERRIDE_KEY = 'openspot_region_override_v1';
 const REGION_URL_MAP_KEY = 'openspot_region_url_map_v1';
@@ -58,6 +56,7 @@ export default function SettingsScreen() {
   const isDark = colorScheme !== 'light';
   const { mode, setMode } = useThemeMode();
   const { t, i18n } = useTranslation();
+  const router = useRouter();
 
   const [latestVersion, setLatestVersion] = useState<string | null>(null);
   const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
@@ -105,12 +104,12 @@ export default function SettingsScreen() {
 
   const theme = useMemo(
     () => ({
-      background: isDark ? '#050505' : '#f5efe6',
-      surface: isDark ? '#121212' : '#fffaf2',
-      surfaceElevated: isDark ? '#1b1b1b' : '#efe4d6',
-      textPrimary: isDark ? '#ffffff' : '#2d2219',
-      textSecondary: isDark ? '#a9a9a9' : '#7a6251',
-      border: isDark ? '#272727' : '#e4d5c5',
+      background: isDark ? '#121212' : '#f5efe6',
+      surface: isDark ? '#181818' : '#fffaf2',
+      surfaceElevated: isDark ? '#242424' : '#efe4d6',
+      textPrimary: isDark ? '#FFFFFF' : '#2d2219',
+      textSecondary: isDark ? '#B3B3B3' : '#7a6251',
+      border: isDark ? '#282828' : '#e4d5c5',
       accent: isDark ? '#1DB954' : '#167c3a',
     }),
     [isDark]
@@ -322,233 +321,107 @@ export default function SettingsScreen() {
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: theme.background }]}>
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-        <Text style={[styles.title, { color: theme.textPrimary }]}>{t('settings.settings')}</Text>
-
-        <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-          <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>{t('settings.theme')}</Text>
-          <View style={styles.segmentRow}>
-            {modeOptions.map((option) => {
-              const active = mode === option.value;
-              return (
-                <TouchableOpacity
-                  key={option.value}
-                  style={[
-                    styles.segmentButton,
-                    { backgroundColor: theme.surfaceElevated, borderColor: theme.border },
-                    active && { backgroundColor: theme.accent, borderColor: theme.accent },
-                  ]}
-                  onPress={() => setMode(option.value)}
-                >
-                  <Text style={[styles.segmentText, { color: active ? '#fff' : theme.textSecondary }]}>{option.label}</Text>
-                </TouchableOpacity>
-              );
-            })}
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+          <Image source={require('@/assets/images/notification-icon.png')} style={{ width: 52, height: 52, tintColor: theme.accent }} />
+          <View style={styles.settingCopy}>
+            <Text style={[styles.brandTitle, { color: theme.textPrimary }]}>YUVI</Text>
+            <Text style={[styles.brandSubtitle, { color: theme.textSecondary }]}>Your music, your space</Text>
           </View>
+          <Text style={[styles.versionBadge, { color: theme.textSecondary }]}>v{currentVersion}</Text>
         </View>
 
-        <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-          <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>{t('settings.language')}</Text>
-          <TouchableOpacity
-            style={[styles.dropdownButton, { backgroundColor: theme.surfaceElevated, borderColor: theme.border }]}
-            onPress={() => setIsLanguageModalOpen(true)}
-          >
-            <Text style={[styles.dropdownButtonText, { color: theme.textPrimary }]}>
-              {languageOptions.find((option) => option.value === language)?.label || 'English'}
-            </Text>
-            <Ionicons name="chevron-down" size={16} color={theme.textSecondary} />
-          </TouchableOpacity>
-        </View>
-
-        <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-          <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>{t('settings.music_provider')}</Text>
-          <Text style={[styles.cardText, { color: theme.textSecondary }]}>
-            {t('settings.provider_description')}
-          </Text>
-          <View style={styles.segmentRow}>
-            {providerOptions.map((option) => {
-              const active = provider === option.value;
-              return (
-                <TouchableOpacity
-                  key={option.value}
-                  style={[
-                    styles.segmentButton,
-                    { backgroundColor: theme.surfaceElevated, borderColor: theme.border },
-                    active && { backgroundColor: theme.accent, borderColor: theme.accent },
-                  ]}
-                  onPress={() => handleProviderChange(option.value)}
-                >
-                  <Text style={[styles.segmentText, { color: active ? '#fff' : theme.textSecondary }]}>{option.label}</Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-        </View>
-
-        <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-          <View style={styles.toggleRow}>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.cardTitle, { color: theme.textPrimary, marginBottom: 2 }]}>{t('settings.rotating_cover')}</Text>
-              <Text style={[styles.cardText, { color: theme.textSecondary }]}>{t('settings.rotating_cover_description')}</Text>
+        <View style={styles.section}>
+          <Text style={[styles.settingDescription, { color: theme.textSecondary, marginLeft: 4, marginBottom: 5 }]}>Appearance</Text>
+          <View style={[styles.sectionCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+            <View style={[styles.singleSettingRow, styles.rowDivider, { borderBottomColor: theme.border }]}>
+              <View style={styles.inlineSettingLabel}>
+                <Ionicons name="color-palette-outline" size={18} color={theme.accent} />
+                <Text style={[styles.settingTitle, { color: theme.textPrimary }]}>{t('settings.theme')}</Text>
+              </View>
+              <View style={[styles.inlineSegment, { backgroundColor: theme.surfaceElevated }]}>
+                {modeOptions.map((option) => (
+                  <TouchableOpacity key={option.value} style={[styles.inlineSegmentButton, mode === option.value && { backgroundColor: theme.accent }]} onPress={() => setMode(option.value)}>
+                    <Text style={[styles.inlineSegmentText, { color: mode === option.value ? '#fff' : theme.textSecondary }]}>{option.label}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
             </View>
-            <TouchableOpacity
-              style={[styles.toggleTrack, { backgroundColor: rotatingCover ? theme.accent : theme.surfaceElevated }]}
-              onPress={() => handleRotatingCoverToggle(!rotatingCover)}
-              activeOpacity={0.8}
-            >
-              <View style={[styles.toggleThumb, rotatingCover && styles.toggleThumbOn]} />
+            <TouchableOpacity style={styles.singleSettingRow} onPress={() => setIsLanguageModalOpen(true)} activeOpacity={0.75}>
+              <View style={styles.inlineSettingLabel}>
+                <Ionicons name="language-outline" size={18} color={theme.accent} />
+                <Text style={[styles.settingTitle, { color: theme.textPrimary }]}>{t('settings.language')}</Text>
+              </View>
+              <View style={[styles.languagePill, { backgroundColor: theme.surfaceElevated, borderColor: theme.border }]}>
+                <Text style={[styles.compactSelectText, { color: theme.accent }]}>{language.toUpperCase()}</Text>
+                <Text style={[styles.compactSelectText, { color: theme.textPrimary }]}>{languageOptions.find((o) => o.value === language)?.label || 'English'} ›</Text>
+              </View>
             </TouchableOpacity>
           </View>
         </View>
 
-        <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-          <View style={styles.toggleRow}>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.cardTitle, { color: theme.textPrimary, marginBottom: 2 }]}>{t('settings.trending')}</Text>
-              <Text style={[styles.cardText, { color: theme.textSecondary }]}>{t('settings.trending_description')}</Text>
-            </View>
-            <TouchableOpacity
-              style={[styles.toggleTrack, { backgroundColor: trendingEnabled ? theme.accent : theme.surfaceElevated }]}
-              onPress={() => handleTrendingToggle(!trendingEnabled)}
-              activeOpacity={0.8}
-            >
-              <View style={[styles.toggleThumb, trendingEnabled && styles.toggleThumbOn]} />
-            </TouchableOpacity>
-          </View>
-
-          <View style={[!trendingEnabled && { opacity: 0.5 }]}>
-            <TouchableOpacity
-              style={[styles.dropdownButton, { backgroundColor: theme.surfaceElevated, borderColor: theme.border, marginTop: 12 }]}
-              onPress={async () => {
-                await refreshRegionOptionsIfStale();
-                setIsRegionModalOpen(true);
-              }}
-            >
-              <Text style={[styles.dropdownButtonText, { color: theme.textPrimary }]}>
-                {region === 'auto'
-                  ? t('settings.auto')
-                  : region
-                      .split(' ')
-                      .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-                      .join(' ')}
-              </Text>
-              <Ionicons name="chevron-down" size={16} color={theme.textSecondary} />
+        <View style={styles.section}>
+          <Text style={[styles.settingDescription, { color: theme.textSecondary, marginLeft: 4, marginBottom: 5 }]}>Playback</Text>
+          <View style={[styles.sectionCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+            {[
+              { icon: 'disc-outline' as const, label: t('settings.rotating_cover'), on: rotatingCover, toggle: handleRotatingCoverToggle },
+              { icon: 'trending-up-outline' as const, label: t('settings.trending'), on: trendingEnabled, toggle: handleTrendingToggle },
+            ].map((row) => (
+              <View key={row.icon} style={[styles.singleSettingRow, styles.rowDivider, { borderBottomColor: theme.border }]}>
+                <View style={styles.inlineSettingLabel}>
+                  <Ionicons name={row.icon} size={18} color={theme.accent} />
+                  <Text style={[styles.settingTitle, { color: theme.textPrimary }]}>{row.label}</Text>
+                </View>
+                <TouchableOpacity style={[styles.toggleTrack, { backgroundColor: row.on ? theme.accent : theme.surfaceElevated }]} onPress={() => row.toggle(!row.on)} activeOpacity={0.8}>
+                  <View style={[styles.toggleThumb, row.on && styles.toggleThumbOn]} />
+                </TouchableOpacity>
+              </View>
+            ))}
+            <TouchableOpacity style={[styles.singleSettingRow, { opacity: trendingEnabled ? 1 : 0.5 }]} onPress={async () => { await refreshRegionOptionsIfStale(); setIsRegionModalOpen(true); }} activeOpacity={0.75}>
+              <View style={styles.inlineSettingLabel}>
+                <Ionicons name="location-outline" size={18} color={theme.accent} />
+                <Text style={[styles.settingTitle, { color: theme.textPrimary }]}>Region</Text>
+              </View>
+              <View style={[styles.languagePill, { backgroundColor: theme.surfaceElevated, borderColor: theme.border }]}>
+                <Text style={[styles.compactSelectText, { color: theme.accent }]}>{region === 'auto' ? t('settings.auto') : region.split(' ').map((part) => part.charAt(0).toUpperCase() + part.slice(1)).join(' ')} ›</Text>
+              </View>
             </TouchableOpacity>
           </View>
         </View>
 
-        <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-          <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>{t('settings.version')}</Text>
-          <Text style={[styles.cardText, { color: theme.textSecondary }]}>Current: v{currentVersion}</Text>
-          {latestVersion && (
-            <Text style={[styles.cardText, { color: updateAvailable ? theme.accent : theme.textSecondary }]}>
-              Latest: v{latestVersion}
-              {updateAvailable && !isVersionSupported && ' (Update Required)'}
-              {updateAvailable && isVersionSupported && ' (Update Available)'}
-            </Text>
-          )}
-          {!isVersionSupported && (
-            <Text style={[styles.cardText, { color: '#ff4444', marginTop: 4 }]}>
-              Your version is no longer supported. Please update to continue.
-            </Text>
-          )}
-          <View style={styles.versionButtonsRow}>
-            <TouchableOpacity style={[styles.primaryButton, { backgroundColor: theme.accent, flex: 1 }]} onPress={checkForUpdates}>
-              {isCheckingUpdate ? (
-                <ActivityIndicator color="#fff" />
-              ) : (
-                <Text style={styles.primaryButtonText}>Check</Text>
-              )}
+        <View style={styles.section}>
+          <Text style={[styles.settingDescription, { color: theme.textSecondary, marginLeft: 4, marginBottom: 5 }]}>Account and about</Text>
+          <View style={[styles.sectionCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+            <TouchableOpacity style={[styles.singleSettingRow, styles.rowDivider, { borderBottomColor: theme.border }]} onPress={() => router.push('/account' as any)} activeOpacity={0.75}>
+              <View style={styles.inlineSettingLabel}>
+                <Ionicons name="cloud-outline" size={18} color={theme.accent} />
+                <Text style={[styles.settingTitle, { color: theme.textPrimary }]}>Cloud sync</Text>
+              </View>
+              <Text style={[styles.compactSelectText, { color: theme.textSecondary }]}>Set up ›</Text>
             </TouchableOpacity>
-            {platformUpdateConfig && (
-              <TouchableOpacity style={[styles.secondaryButton, { borderColor: theme.border, flex: 1, marginLeft: 8 }]} onPress={() => setShowChangelog(true)}>
-                <Text style={[styles.secondaryButtonText, { color: theme.textPrimary }]}>Changelog</Text>
+            <View style={styles.aboutCompactRow}>
+              <Ionicons name="information-circle-outline" size={18} color={theme.accent} />
+              <View style={styles.aboutCompactCopy}>
+                <Text style={[styles.settingTitle, { color: theme.textPrimary }]}>About</Text>
+                <Text numberOfLines={1} style={[styles.settingDescription, { color: updateAvailable ? theme.accent : theme.textSecondary }]}>
+                  {latestVersion ? (updateAvailable ? `Update available · v${latestVersion}` : 'Up to date') : 'Check for the latest version'}
+                </Text>
+              </View>
+              <TouchableOpacity style={[styles.aboutAction, { backgroundColor: theme.surfaceElevated }]} onPress={checkForUpdates} accessibilityLabel="Check for updates">
+                {isCheckingUpdate ? <ActivityIndicator size="small" color={theme.accent} /> : <Ionicons name="refresh" size={17} color={theme.accent} />}
               </TouchableOpacity>
-            )}
+              {platformUpdateConfig && <TouchableOpacity style={[styles.aboutAction, { backgroundColor: theme.surfaceElevated }]} onPress={() => setShowChangelog(true)} accessibilityLabel="Changelog">
+                <Ionicons name="list-outline" size={17} color={theme.textSecondary} />
+              </TouchableOpacity>}
+              <TouchableOpacity style={[styles.aboutAction, { backgroundColor: theme.accent }]} onPress={async () => {
+                const shareUrl = platformUpdateConfig?.release_url || 'https://github.com/yuvi46-official/YUVI/releases/latest';
+                try { await Share.share({ message: `${t('settings.share_message')}\n\n${shareUrl}` }); } catch { /* cancelled */ }
+              }} accessibilityLabel={t('settings.share_app')}>
+                <Ionicons name="share-social-outline" size={17} color="#fff" />
+              </TouchableOpacity>
+            </View>
+            {!isVersionSupported && <Text style={[styles.cardText, { color: '#ff4444', marginTop: 7 }]}>Your version is no longer supported. Please update to continue.</Text>}
+            {updateAvailable && platformUpdateConfig && <TouchableOpacity style={[styles.updateNowCompact, { backgroundColor: '#ff4444' }]} onPress={() => Linking.openURL(platformUpdateConfig.release_url)}><Text style={styles.primaryButtonText}>Update Now</Text></TouchableOpacity>}
           </View>
-          {updateAvailable && platformUpdateConfig && (
-            <TouchableOpacity style={[styles.primaryButton, { backgroundColor: '#ff4444', marginTop: 8 }]} onPress={() => Linking.openURL(platformUpdateConfig.release_url)}>
-              <Text style={styles.primaryButtonText}>Update Now</Text>
-            </TouchableOpacity>
-          )}
-
-          <View style={[styles.shareSection, { borderTopColor: theme.border }]}>
-            <Text style={[styles.shareTitle, { color: theme.textPrimary }]}>{t('settings.share_with_friends')}</Text>
-            <Text style={[styles.shareText, { color: theme.textSecondary }]}>
-              {t('settings.share_description')}
-            </Text>
-            <TouchableOpacity
-              style={[styles.shareButton, { backgroundColor: theme.accent }]}
-              onPress={async () => {
-                const shareUrl = platformUpdateConfig?.release_url
-                  || (Platform.OS === 'ios'
-                    ? `https://github.com/BlackHatDevX/openspot-music-app/releases/download/v${currentVersion}/OpenSpot-${currentVersion}-release.ipa`
-                    : `https://github.com/BlackHatDevX/openspot-music-app/releases/download/v${currentVersion}/OpenSpot-${currentVersion}-release.apk`);
-                try {
-                  await Share.share({
-                    message: `${t('settings.share_message')}\n\n${shareUrl}`,
-                  });
-                } catch {
-                  // User cancelled or failed
-                }
-              }}
-            >
-              <Ionicons name="share-social" size={18} color="#fff" style={styles.shareButtonIcon} />
-              <Text style={styles.shareButtonText}>{t('settings.share_app')}</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-
-        <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-          <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>{t('settings.connect')}</Text>
-          <Text style={[styles.cardText, { color: theme.textSecondary, marginBottom: 12 }]}>
-            {t('settings.connect_description')}
-          </Text>
-          <View style={styles.socialButtonsRow}>
-            <TouchableOpacity style={styles.socialButton} onPress={() => Linking.openURL(LINKEDIN_URL)}>
-              <Ionicons name="logo-linkedin" size={24} color={theme.accent} />
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.socialButton} onPress={() => Linking.openURL(TELEGRAM_URL)}>
-              <Ionicons name="send" size={24} color={theme.accent} />
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.socialButton} onPress={() => Linking.openURL(INSTAGRAM_URL)}>
-              <Ionicons name="logo-instagram" size={24} color={theme.accent} />
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.socialButton} onPress={() => Linking.openURL(GITHUB_URL)}>
-              <Ionicons name="logo-github" size={24} color={theme.accent} />
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.socialButton} onPress={() => Linking.openURL(TWITTER_URL)}>
-              <Ionicons name="logo-twitter" size={24} color={theme.accent} />
-            </TouchableOpacity>
-          </View>
-        </View>
-
-        <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-          <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>{t('settings.stay_updated')}</Text>
-          <Text style={[styles.cardText, { color: theme.textSecondary, marginBottom: 12 }]}>
-            {t('settings.stay_updated_description')}
-          </Text>
-          <View style={styles.updateButtonsRow}>
-            <TouchableOpacity
-              style={[styles.updateButton, { backgroundColor: theme.accent, flex: 1, marginRight: 8 }]}
-              onPress={() => Linking.openURL(TELEGRAM_URL)}
-            >
-              <Ionicons name="send" size={18} color="#fff" style={styles.updateButtonIcon} />
-              <Text style={styles.updateButtonText}>{t('settings.telegram')}</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.updateButton, { backgroundColor: '#ff0000', flex: 1 }]}
-              onPress={() => Linking.openURL(YOUTUBE_URL)}
-            >
-              <Ionicons name="logo-youtube" size={18} color="#fff" style={styles.updateButtonIcon} />
-              <Text style={styles.updateButtonText}>{t('settings.youtube')}</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-
-        <View style={styles.footer}>
-          <Text style={[styles.footerText, { color: theme.textSecondary }]}>
-            Made with <Text style={{ color: '#ff4444' }}>❤</Text> by @jashgro
-          </Text>
         </View>
       </ScrollView>
 
@@ -709,10 +582,6 @@ export default function SettingsScreen() {
             <Text style={[styles.cardText, { color: theme.textSecondary, textAlign: 'center', marginBottom: 16 }]}>
               {t('settings.beta_warning_description')}
             </Text>
-            <TouchableOpacity style={styles.betaLinkRow} onPress={() => Linking.openURL('https://t.me/openspot_music/15')}>
-              <Text style={[styles.betaLinkText, { color: theme.accent }]}>{t('settings.beta_warning_link')}</Text>
-              <Ionicons name="arrow-forward" size={16} color={theme.accent} />
-            </TouchableOpacity>
             <View style={styles.betaButtonRow}>
               <TouchableOpacity
                 style={[styles.secondaryButton, { borderColor: theme.border, flex: 1, marginRight: 8 }]}
@@ -742,315 +611,91 @@ export default function SettingsScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  scrollContent: {
-    paddingHorizontal: 16,
-    paddingTop: 12,
-    paddingBottom: 140,
-    gap: 12,
-  },
-  title: {
-    fontSize: 28,
-    fontWeight: '800',
-    marginBottom: 4,
-  },
-  card: {
-    borderRadius: 16,
-    borderWidth: 1,
-    padding: 14,
-  },
-  cardTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-    marginBottom: 8,
-  },
-  cardText: {
-    fontSize: 14,
-    marginBottom: 4,
-  },
-  primaryButton: {
-    marginTop: 10,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-    minHeight: 42,
-    paddingHorizontal: 16,
-  },
-  primaryButtonText: {
-    color: '#fff',
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  secondaryButton: {
-    marginTop: 8,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-    minHeight: 40,
-    borderWidth: 1,
-  },
-  secondaryButtonText: {
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  segmentRow: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  segmentButton: {
-    flex: 1,
-    borderRadius: 12,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    minHeight: 40,
-  },
-  segmentText: {
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  dropdownButton: {
-    minHeight: 44,
-    borderWidth: 1,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  dropdownButtonText: {
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  languageModalCard: {
-    width: '88%',
-    maxHeight: '70%',
-    borderWidth: 1,
-    borderRadius: 16,
-    padding: 14,
-  },
-  languageOptionRow: {
-    borderWidth: 1,
-    borderRadius: 12,
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  languageOptionTitle: {
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  languageOptionSubtitle: {
-    fontSize: 12,
-    marginTop: 2,
-  },
-  cancelButtonRow: {
-    alignItems: 'center',
-    marginTop: 12,
-    paddingVertical: 8,
-  },
-
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.55)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 16,
-  },
-  linkRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingVertical: 4,
-  },
-  linkText: {
-    fontSize: 14,
-    fontWeight: '500',
-  },
-  toggleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  toggleTrack: {
-    width: 48,
-    height: 28,
-    borderRadius: 14,
-    padding: 2,
-    justifyContent: 'center',
-  },
-  toggleThumb: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    backgroundColor: '#fff',
-  },
-  toggleThumbOn: {
-    alignSelf: 'flex-end',
-  },
-  footer: {
-    alignItems: 'center',
-    marginTop: 8,
-    marginBottom: 16,
-  },
-  footerText: {
-    fontSize: 13,
-    fontWeight: '500',
-  },
-  versionButtonsRow: {
-    flexDirection: 'row',
-    marginTop: 10,
-  },
-  updateModalCard: {
-    width: '90%',
-    maxHeight: '80%',
-    borderWidth: 1,
-    borderRadius: 16,
-    padding: 20,
-  },
-  changelogModalCard: {
-    width: '90%',
-    maxHeight: '70%',
-    borderWidth: 1,
-    borderRadius: 16,
-    padding: 14,
-  },
-  changelogBox: {
-    borderRadius: 12,
-    padding: 12,
-    marginTop: 8,
-  },
-  changelogTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-    marginBottom: 8,
-  },
-  changelogVersion: {
-    marginBottom: 16,
-  },
-  changelogVersionTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-    marginBottom: 6,
-  },
-  changelogItem: {
-    fontSize: 13,
-    marginLeft: 8,
-    marginBottom: 4,
-    lineHeight: 18,
-  },
-  toastContainer: {
-    position: 'absolute',
-    top: 65,
-    left: 16,
-    right: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderRadius: 12,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
-    shadowRadius: 4,
-    elevation: 5,
-  },
-  toastIcon: {
-    marginRight: 10,
-  },
-  toastText: {
-    color: '#fff',
-    fontSize: 14,
-    fontWeight: '500',
-    flex: 1,
-  },
-  betaWarningCard: {
-    width: '90%',
-    borderRadius: 16,
-    borderWidth: 1,
-    padding: 20,
-    alignItems: 'center',
-  },
-  betaLinkRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 20,
-  },
-  betaLinkText: {
-    fontSize: 14,
-    fontWeight: '600',
-    marginRight: 4,
-  },
-  betaButtonRow: {
-    flexDirection: 'row',
-    width: '100%',
-  },
-  socialButtonsRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-around',
-    marginTop: 8,
-  },
-  socialButton: {
-    width: 50,
-    height: 50,
-    borderRadius: 25,
-    backgroundColor: 'rgba(0,0,0,0.05)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  updateButtonsRow: {
-    flexDirection: 'row',
-    marginTop: 8,
-  },
-  updateButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 12,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-  },
-  updateButtonIcon: {
-    marginRight: 8,
-  },
-  updateButtonText: {
-    color: '#fff',
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  shareSection: {
-    marginTop: 16,
-    paddingTop: 16,
-    borderTopWidth: 1,
-  },
-  shareTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-    marginBottom: 6,
-  },
-  shareText: {
-    fontSize: 13,
-    lineHeight: 18,
-    marginBottom: 12,
-  },
-  shareButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 12,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-  },
-  shareButtonIcon: {
-    marginRight: 8,
-  },
-  shareButtonText: {
-    color: '#fff',
-    fontSize: 14,
-    fontWeight: '700',
-  },
-});
+  container: { flex: 1 },
+  scrollContent: { paddingHorizontal: 15, paddingTop: 8, paddingBottom: 112 },
+  pageHeader: { height: 38, justifyContent: 'center', marginBottom: 6 },
+  title: { fontSize: 21, fontWeight: '800', letterSpacing: -0.45 },
+  brandCard: { minHeight: 66, flexDirection: 'row', alignItems: 'center', borderRadius: 16, paddingHorizontal: 13, marginBottom: 5, borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(128,128,128,0.22)' },
+  brandIcon: { width: 40, height: 40, borderRadius: 13, alignItems: 'center', justifyContent: 'center', marginRight: 11 },
+  brandCopy: { flex: 1 },
+  brandTitle: { fontSize: 16, fontWeight: '900', letterSpacing: 1.8 },
+  brandSubtitle: { fontSize: 10, marginTop: 2 },
+  versionBadge: { fontSize: 10, fontWeight: '700' },
+  section: { marginTop: 12 },
+  sectionHeading: { flexDirection: 'row', alignItems: 'center', gap: 7, marginBottom: 6, paddingHorizontal: 9, paddingVertical: 5, borderRadius: 8, alignSelf: 'flex-start', backgroundColor: 'rgba(128,128,128,0.09)' },
+  sectionTitle: { fontSize: 10, fontWeight: '900', letterSpacing: 1.05 },
+  sectionCard: { borderRadius: 15, paddingHorizontal: 12, paddingVertical: 2, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
+  sectionIntro: { paddingTop: 7, paddingBottom: 6 },
+  singleSettingRow: { minHeight: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 7, gap: 10 },
+  inlineSettingLabel: { flexDirection: 'row', alignItems: 'center', gap: 9, flex: 1 },
+  inlineSegment: { flexDirection: 'row', alignItems: 'center', padding: 3, borderRadius: 11, gap: 2 },
+  inlineSegmentButton: { minWidth: 49, height: 31, paddingHorizontal: 9, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  inlineSegmentText: { fontSize: 11, fontWeight: '800' },
+  languagePill: { minHeight: 35, borderRadius: 10, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 11, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  aboutCompactRow: { minHeight: 62, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  aboutVersionMark: { width: 35, height: 35, borderRadius: 11, backgroundColor: 'rgba(29,185,84,0.12)', alignItems: 'center', justifyContent: 'center' },
+  aboutCompactCopy: { flex: 1, minWidth: 0 },
+  aboutAction: { width: 35, height: 35, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
+  updateNowCompact: { alignSelf: 'flex-start', borderRadius: 8, paddingHorizontal: 13, paddingVertical: 8, marginBottom: 8 },
+  settingRow: { minHeight: 53, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 6 },
+  rowDivider: { borderBottomWidth: StyleSheet.hairlineWidth },
+  settingCopy: { flex: 1, paddingRight: 12 },
+  cardTitle: { fontSize: 15, fontWeight: '800', marginBottom: 8 },
+  settingTitle: { fontSize: 13, fontWeight: '700' },
+  settingDescription: { fontSize: 10, marginTop: 2, lineHeight: 14 },
+  segmentRow: { flexDirection: 'row', gap: 7, marginBottom: 6 },
+  segmentButton: { flex: 1, borderRadius: 10, borderWidth: 1, alignItems: 'center', justifyContent: 'center', minHeight: 35 },
+  segmentText: { fontSize: 12, fontWeight: '800' },
+  compactSelect: { minHeight: 33, borderRadius: 9, paddingHorizontal: 9, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  compactSelectText: { fontSize: 11, fontWeight: '700' },
+  dropdownButton: { minHeight: 39, borderWidth: 1, borderRadius: 10, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  dropdownButtonText: { fontSize: 12, fontWeight: '700', marginLeft: 7 },
+  selectLabelRow: { flexDirection: 'row', alignItems: 'center' },
+  toggleTrack: { width: 42, height: 24, borderRadius: 13, padding: 2, justifyContent: 'center' },
+  toggleThumb: { width: 20, height: 20, borderRadius: 10, backgroundColor: '#fff' },
+  toggleThumbOn: { alignSelf: 'flex-end' },
+  aboutHeader: { minHeight: 54, flexDirection: 'row', alignItems: 'center' },
+  versionIcon: { width: 34, height: 34, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
+  cardText: { fontSize: 13, marginBottom: 4, lineHeight: 18 },
+  primaryButton: { marginTop: 10, borderRadius: 10, alignItems: 'center', justifyContent: 'center', minHeight: 42, paddingHorizontal: 16 },
+  primaryButtonText: { color: '#fff', fontSize: 13, fontWeight: '800' },
+  secondaryButton: { marginTop: 8, borderRadius: 10, alignItems: 'center', justifyContent: 'center', minHeight: 40, borderWidth: 1 },
+  secondaryButtonText: { fontSize: 13, fontWeight: '700' },
+  versionButtonsRow: { flexDirection: 'row', marginTop: 8 },
+  shareSection: { marginTop: 11, paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth },
+  shareHeading: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  shareTitle: { fontSize: 14, fontWeight: '800', marginBottom: 6 },
+  shareText: { fontSize: 11, lineHeight: 15, marginBottom: 7 },
+  shareButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderRadius: 10, paddingVertical: 9, paddingHorizontal: 14 },
+  shareButtonIcon: { marginRight: 8 },
+  shareButtonText: { color: '#fff', fontSize: 13, fontWeight: '800' },
+  languageModalCard: { width: '88%', maxHeight: '70%', borderWidth: 1, borderRadius: 14, padding: 14 },
+  languageOptionRow: { borderWidth: 1, borderRadius: 10, paddingVertical: 10, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  languageOptionTitle: { fontSize: 14, fontWeight: '700' },
+  languageOptionSubtitle: { fontSize: 12, marginTop: 2 },
+  cancelButtonRow: { alignItems: 'center', marginTop: 12, paddingVertical: 8 },
+  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.62)', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16 },
+  linkRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 4 },
+  linkText: { fontSize: 14, fontWeight: '500' },
+  footer: { alignItems: 'center', marginTop: 8, marginBottom: 16 },
+  updateModalCard: { width: '90%', maxHeight: '80%', borderWidth: 1, borderRadius: 14, padding: 20 },
+  changelogModalCard: { width: '90%', maxHeight: '70%', borderWidth: 1, borderRadius: 14, padding: 14 },
+  changelogBox: { borderRadius: 10, padding: 12, marginTop: 8 },
+  changelogTitle: { fontSize: 14, fontWeight: '800', marginBottom: 8 },
+  changelogVersion: { marginBottom: 16 },
+  changelogVersionTitle: { fontSize: 15, fontWeight: '800', marginBottom: 6 },
+  changelogItem: { fontSize: 13, marginLeft: 8, marginBottom: 4, lineHeight: 18 },
+  toastContainer: { position: 'absolute', top: 65, left: 16, right: 16, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 12, borderRadius: 12, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.25, shadowRadius: 4, elevation: 5 },
+  toastIcon: { marginRight: 10 },
+  toastText: { color: '#fff', fontSize: 14, fontWeight: '600', flex: 1 },
+  betaWarningCard: { width: '90%', borderRadius: 14, borderWidth: 1, padding: 20, alignItems: 'center' },
+  betaLinkRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 20 },
+  betaLinkText: { fontSize: 14, fontWeight: '700', marginRight: 4 },
+  betaButtonRow: { flexDirection: 'row', width: '100%' },
+  socialButtonsRow: { flexDirection: 'row', justifyContent: 'space-around', marginTop: 8 },
+  socialButton: { width: 50, height: 50, borderRadius: 25, backgroundColor: 'rgba(0,0,0,0.05)', alignItems: 'center', justifyContent: 'center' },
+  updateButtonsRow: { flexDirection: 'row', marginTop: 8 },
+  updateButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderRadius: 10, paddingVertical: 12, paddingHorizontal: 16 },
+  updateButtonIcon: { marginRight: 8 },
+  updateButtonText: { color: '#fff', fontSize: 14, fontWeight: '700' },
+}) as any;
